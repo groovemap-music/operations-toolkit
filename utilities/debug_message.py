@@ -34,8 +34,12 @@ def _peek_message_body(
         method, _properties, body = channel.basic_get(queue=queue_name, auto_ack=False)
         if not method:
             return None
+        delivery_tag = method.delivery_tag
+        if delivery_tag is None:
+            # Leave the invalid delivery unacknowledged; closing the connection requeues it.
+            raise ValueError("RabbitMQ delivery is missing a delivery tag")
         # Requeue before interpretation so malformed JSON cannot strand a delivery.
-        channel.basic_nack(delivery_tag=method.delivery_tag, requeue=True)
+        channel.basic_nack(delivery_tag=delivery_tag, requeue=True)
         return cast("bytes", body)
     finally:
         if connection and not connection.is_closed:

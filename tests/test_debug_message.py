@@ -50,6 +50,18 @@ def test_get_message_requeues_before_reporting_malformed_json(capsys) -> None:
     assert "Error:" in capsys.readouterr().out
 
 
+def test_get_message_closes_without_nacking_a_missing_delivery_tag(capsys) -> None:
+    conn = _fake_connection(b'{"id": "1"}')
+    channel = conn.channel.return_value
+    channel.basic_get.return_value[0].delivery_tag = None
+    with patch.object(debug_message.pika, "BlockingConnection", return_value=conn):
+        assert debug_message.get_message_from_queue("q", username="u", password="p") is None  # noqa: S106
+
+    channel.basic_nack.assert_not_called()
+    conn.close.assert_called_once()
+    assert "missing a delivery tag" in capsys.readouterr().out
+
+
 def test_get_message_empty_queue() -> None:
     conn = _fake_connection(None)
     with patch.object(debug_message.pika, "BlockingConnection", return_value=conn):
