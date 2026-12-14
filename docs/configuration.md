@@ -18,6 +18,8 @@ placeholder secret-file paths; this repository does not contain a deployable env
 | `POSTGRES_DATABASE` | system monitor | `groovemap` | Database inspected by the statistics query. |
 | `DISCOGS_EXCHANGE_PREFIX` | queue naming | `groovemap-discogs` | Discogs exchange/queue namespace. |
 | `MUSICBRAINZ_EXCHANGE_PREFIX` | queue naming | `groovemap-musicbrainz` | MusicBrainz exchange/queue namespace. |
+| `COMPOSE_FILE` | error check, system monitor (read by Docker Compose) | unset | Deployment Compose file; needed only when the command does not run from the Compose project directory. |
+| `COMPOSE_PROJECT_NAME` | error check, system monitor (read by Docker Compose) | the Compose file's `name:`, else its directory name | Set it with `COMPOSE_FILE` when the deployment uses another project name. |
 
 The queue tools do not read the RabbitMQ management API, so `RABBITMQ_URL` and management
 credentials are not used by them. `groovemap-debug-message` does not read
@@ -32,10 +34,12 @@ The tracked [example file](../examples/toolkit.env.example) is deliberately non-
 prepare a private operator environment, copy it outside the repository and replace values there:
 
 ```bash
+toolkit=/path/to/operations-toolkit   # this checkout
+cd /path/to/deployment                # the deployment's Compose project directory
 set -a
 source /path/to/private/toolkit.env
 set +a
-uv run groovemap-check-queues
+uv run --project "$toolkit" groovemap-check-queues
 ```
 
 Do not commit the copied file or secret-file contents.

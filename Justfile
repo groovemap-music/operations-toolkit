@@ -100,26 +100,36 @@ release-dry-run: check
 history-rehearsal source-repository output-directory:
     PLANNING_ARCHIVE_REPO="${PLANNING_ARCHIVE_REPO}" bash scripts/rehearse-history-sanitization.sh "{{source-repository}}" "{{output-directory}}"
 
+# Operator wrappers run in the directory `just` is invoked from (`[no-cd]`), not this checkout, so
+# Docker Compose finds the deployment's project there; `uv run --project` still uses this checkout's
+# environment. From the Compose project directory: just --justfile <checkout>/Justfile check-errors 30
+
 # Observational: reads recent Compose logs and writes only its terminal report.
+[no-cd]
 check-errors *args:
-    uv run groovemap-check-errors {{args}}
+    uv run --project {{quote(justfile_directory())}} groovemap-check-errors {{args}}
 
 # Observational: reads one rabbitmq_prometheus /metrics/detailed snapshot without changing queues.
+[no-cd]
 check-queues:
-    uv run groovemap-check-queues
+    uv run --project {{quote(justfile_directory())}} groovemap-check-queues
 
 # Stateful broker peek: immediately requeues one delivery and may change delivery order.
+[no-cd]
 debug-message *args:
-    uv run groovemap-debug-message {{args}}
+    uv run --project {{quote(justfile_directory())}} groovemap-debug-message {{args}}
 
 # Observational: reads the local process table and signals no processes.
+[no-cd]
 healthcheck process:
-    uv run groovemap-healthcheck {{process}}
+    uv run --project {{quote(justfile_directory())}} groovemap-healthcheck {{process}}
 
 # Observational: repeatedly reads queue statistics until interrupted.
+[no-cd]
 monitor-queues *args:
-    uv run groovemap-monitor-queues {{args}}
+    uv run --project {{quote(justfile_directory())}} groovemap-monitor-queues {{args}}
 
 # Observational: reads deployment health and statistics without applying changes.
+[no-cd]
 system-monitor:
-    uv run groovemap-system-monitor
+    uv run --project {{quote(justfile_directory())}} groovemap-system-monitor
