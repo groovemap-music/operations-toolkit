@@ -62,12 +62,45 @@ def queue_pattern() -> str:
     return f"^(?:{prefixes})-"
 
 
+INVALID_ENDPOINT = "<unparseable URL>"
+
+
 def display_endpoint(url: str) -> str:
-    """Return scheme://host[:port] only, so a URL that embeds credentials is never printed."""
-    parts = urlsplit(url)
-    host = parts.hostname or "unknown"
-    port = f":{parts.port}" if parts.port else ""
-    return f"{parts.scheme}://{host}{port}"
+    """Return scheme://host[:port] only, so a URL that embeds credentials is never printed.
+
+    A URL with no parseable host (no ``scheme://``, a non-numeric port, a broken IPv6
+    literal) returns ``INVALID_ENDPOINT`` rather than any part of the input, and this never
+    raises: it runs inside error handlers, where an exception would surface the original
+    request error and the full URL with it.
+    """
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:
+        return INVALID_ENDPOINT
+    if not parts.scheme or not parts.hostname:
+        return INVALID_ENDPOINT
+    suffix = f":{port}" if port else ""
+    return f"{parts.scheme}://{parts.hostname}{suffix}"
+
+
+def redact_url_credentials(text: str, url: str) -> str:
+    """Remove the userinfo (``user:password@``) of ``url`` and its password from ``text``.
+
+    For messages that may echo a request URL, such as an unexpected exception's text.
+    """
+    try:
+        parts = urlsplit(url)
+        password = parts.password
+    except ValueError:
+        # An unparseable URL: drop it entirely rather than guess where its secret is.
+        return text.replace(url, INVALID_ENDPOINT) if url else text
+    userinfo, at, _host = parts.netloc.rpartition("@")
+    if at and userinfo:
+        text = text.replace(f"{userinfo}@", "")
+    if password:
+        text = text.replace(password, "***")
+    return text
 
 
 def parse_detailed_metrics(text: str) -> list[dict[str, Any]]:

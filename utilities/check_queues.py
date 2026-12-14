@@ -71,8 +71,20 @@ def check_rabbitmq_queues() -> None:
         # is raised without a response attached.
         status = e.response.status_code if e.response is not None else "unknown"
         print(f"Error: HTTP {status} from RabbitMQ Prometheus endpoint")
+    except requests.RequestException as e:
+        # Any other request failure: an unsupported or missing scheme (InvalidSchema,
+        # MissingSchema), a malformed URL (InvalidURL), a timeout. requests puts the full
+        # URL, credentials included, in these messages, so `e` is never printed; only the
+        # error type and the credential-free endpoint are.
+        print(
+            f"Error: request to RabbitMQ Prometheus endpoint at {queue_metrics.display_endpoint(base_url)} failed ({type(e).__name__})",
+        )
+        print(
+            "\nMake sure RABBITMQ_PROMETHEUS_URL is an http:// or https:// URL "
+            f"(default {queue_metrics.DEFAULT_PROMETHEUS_URL}) and the endpoint is reachable.",
+        )
     except Exception as e:
-        print(f"Unexpected error: {e}")
+        print(f"Unexpected error: {queue_metrics.redact_url_credentials(str(e), base_url)}")
 
 
 if __name__ == "__main__":

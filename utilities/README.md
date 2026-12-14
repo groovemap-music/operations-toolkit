@@ -45,8 +45,10 @@ when none match.
   report is still printed and the consumer details say they are unavailable.
 - A rate is `n/a` when a counter decreased between samples (broker restart or queue recreated).
 - Does not declare, bind, purge, acknowledge, or delete queues.
-- Reports connection and HTTP failures with the endpoint host and port only. These observations
-  do not change the command's exit status.
+- Reports connection, HTTP and other request failures (for example a `RABBITMQ_PROMETHEUS_URL`
+  with a wrong or missing scheme, or a bad port) with the endpoint scheme, host and port only,
+  never the URL's credentials. An unparseable URL is shown as `<unparseable URL>`. These
+  observations do not change the command's exit status.
 
 ```bash
 uv run groovemap-check-queues
