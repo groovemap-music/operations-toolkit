@@ -143,6 +143,33 @@ def test_display_endpoint_drops_credentials_and_path() -> None:
     assert queue_metrics.display_endpoint("https://user:secret@rmq.example.test:15692/x?t=1") == "https://rmq.example.test:15692"
 
 
+@pytest.mark.parametrize(
+    "url",
+    [
+        "observer:FAKE-pw-not-real@rabbit.example.test",  # no scheme: "observer" parses as one
+        "rabbit.example.test:15692",
+        "http://observer:FAKE-pw-not-real@rabbit.example.test:notaport",
+        "http://observer:FAKE-pw-not-real@[::1",
+        "",
+    ],
+)
+def test_display_endpoint_never_raises_or_echoes_unparseable_url(url: str) -> None:
+    assert queue_metrics.display_endpoint(url) == queue_metrics.INVALID_ENDPOINT
+
+
+@pytest.mark.parametrize(
+    ("url", "text", "expected"),
+    [
+        ("http://u:FAKE-pw@h.example.test", "GET http://u:FAKE-pw@h.example.test/x", "GET http://h.example.test/x"),
+        ("http://u:FAKE-pw@h.example.test", "pw is FAKE-pw", "pw is ***"),
+        ("http://h.example.test", "plain http://h.example.test", "plain http://h.example.test"),
+        ("http://u:FAKE-pw@[::1", "GET http://u:FAKE-pw@[::1/x", f"GET {queue_metrics.INVALID_ENDPOINT}/x"),
+    ],
+)
+def test_redact_url_credentials(url: str, text: str, expected: str) -> None:
+    assert queue_metrics.redact_url_credentials(text, url) == expected
+
+
 def _ctl_run(consumers: list[dict], channels: list[dict], connections: list[dict]) -> MagicMock:
     outputs = {"list_consumers": consumers, "list_channels": channels, "list_connections": connections}
 

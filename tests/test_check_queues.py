@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
+import pytest
 import requests
 
 from utilities import check_queues, queue_metrics
@@ -119,6 +120,56 @@ def test_unexpected_error(capsys) -> None:
     with patch.object(check_queues.queue_metrics, "fetch_queue_metrics", side_effect=RuntimeError("kaput")):
         check_queues.check_rabbitmq_queues()
     assert "Unexpected error: kaput" in capsys.readouterr().out
+
+
+# Fake credentials only. Each URL makes requests fail before any connection is attempted
+# (InvalidSchema for a wrong or missing scheme, InvalidURL for a bad port), and requests puts
+# the full URL in the exception text, so these go through the real fetch path, not a mock.
+_FAKE_PASSWORD = "FAKE-pw-not-real"
+
+
+@pytest.mark.parametrize(
+    ("url", "endpoint"),
+    [
+        (f"htps://observer:{_FAKE_PASSWORD}@rabbit.example.test", "htps://rabbit.example.test"),
+        (f"amqp://observer:{_FAKE_PASSWORD}@rabbit.example.test:5672", "amqp://rabbit.example.test:5672"),
+        (f"observer:{_FAKE_PASSWORD}@rabbit.example.test", queue_metrics.INVALID_ENDPOINT),
+        (f"http://observer:{_FAKE_PASSWORD}@rabbit.example.test:notaport", queue_metrics.INVALID_ENDPOINT),
+    ],
+)
+def test_bad_url_request_error_never_prints_credentials(capsys, monkeypatch, url: str, endpoint: str) -> None:
+    monkeypatch.setenv("RABBITMQ_PROMETHEUS_URL", url)
+    with patch.object(check_queues.time, "sleep") as sleep:
+        check_queues.check_rabbitmq_queues()
+    out = capsys.readouterr().out
+    assert _FAKE_PASSWORD not in out
+    assert "observer" not in out
+    assert "Unexpected error" not in out
+    assert f"Error: request to RabbitMQ Prometheus endpoint at {endpoint} failed (" in out
+    assert "RABBITMQ_PROMETHEUS_URL" in out
+    sleep.assert_not_called()
+
+
+def test_other_request_error_reports_type_not_message(capsys, monkeypatch) -> None:
+    monkeypatch.setenv("RABBITMQ_PROMETHEUS_URL", f"http://observer:{_FAKE_PASSWORD}@rmq.example.test:15692")
+    error = requests.ReadTimeout(f"read timed out: http://observer:{_FAKE_PASSWORD}@rmq.example.test:15692/metrics/detailed")
+    with patch.object(check_queues.queue_metrics, "fetch_queue_metrics", side_effect=error):
+        check_queues.check_rabbitmq_queues()
+    out = capsys.readouterr().out
+    assert "Error: request to RabbitMQ Prometheus endpoint at http://rmq.example.test:15692 failed (ReadTimeout)" in out
+    assert _FAKE_PASSWORD not in out
+    assert "read timed out" not in out
+
+
+def test_unexpected_error_redacts_url_credentials(capsys, monkeypatch) -> None:
+    url = f"http://observer:{_FAKE_PASSWORD}@rmq.example.test:15692"
+    monkeypatch.setenv("RABBITMQ_PROMETHEUS_URL", url)
+    with patch.object(check_queues.queue_metrics, "fetch_queue_metrics", side_effect=RuntimeError(f"bad body from {url}/metrics")):
+        check_queues.check_rabbitmq_queues()
+    out = capsys.readouterr().out
+    assert "Unexpected error: bad body from http://rmq.example.test:15692/metrics" in out
+    assert _FAKE_PASSWORD not in out
+    assert "observer" not in out
 
 
 def test_queues_vanish_between_samples(capsys) -> None:
