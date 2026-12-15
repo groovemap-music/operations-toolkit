@@ -5,6 +5,12 @@ Five are observational. `groovemap-debug-message` performs the documented get-an
 operation and can affect delivery ordering. Their output can reflect live deployment or catalog
 data, so run them with least-privileged access and keep captured output out of public artifacts.
 
+The examples run from the deployment's Compose project directory, with `toolkit` set to the path
+of this checkout (`toolkit=/path/to/operations-toolkit`). `uv run --project "$toolkit"` uses the
+checkout's environment while Docker Compose reads the project in the current directory; a bare
+`uv run` outside the checkout fails with `Failed to spawn`. From any other directory, set
+`COMPOSE_FILE` (and, if needed, `COMPOSE_PROJECT_NAME`) for the commands that read Compose.
+
 ## `groovemap-check-errors [minutes]`
 
 Reads recent Docker Compose logs for the six catalog pipeline compatibility service IDs and
@@ -23,7 +29,7 @@ groups lines matching error, exception, traceback, and processing-failure patter
   status 1.
 
 ```bash
-uv run groovemap-check-errors 30
+uv run --project "$toolkit" groovemap-check-errors 30
 ```
 
 ## `groovemap-check-queues`
@@ -51,7 +57,7 @@ when none match.
   observations do not change the command's exit status.
 
 ```bash
-uv run groovemap-check-queues
+uv run --project "$toolkit" groovemap-check-queues
 ```
 
 ## `groovemap-monitor-queues [seconds]`
@@ -69,7 +75,7 @@ unacknowledged messages are highlighted.
   purge, acknowledge, or delete them.
 
 ```bash
-uv run groovemap-monitor-queues 10
+uv run --project "$toolkit" groovemap-monitor-queues 10
 ```
 
 ## `groovemap-debug-message <entity> [consumer]`
@@ -93,7 +99,7 @@ delivery with `basic_nack`, and then reports required/optional field shape.
   that temporary delivery is unacceptable.
 
 ```bash
-uv run groovemap-debug-message releases graphinator
+uv run --project "$toolkit" groovemap-debug-message releases graphinator
 ```
 
 ### Media block on `releases` messages
@@ -122,7 +128,7 @@ healthcheck process and all of its ancestors are excluded so it cannot match its
 - Reads process metadata only; it does not signal or restart processes.
 
 ```bash
-uv run groovemap-healthcheck catalog-api
+uv run --project "$toolkit" groovemap-healthcheck catalog-api
 ```
 
 ## `groovemap-system-monitor`
@@ -145,14 +151,16 @@ counts, PostgreSQL table statistics, and recent service error lines.
 - Output can reveal topology, object counts, and log excerpts and must be handled accordingly.
 
 ```bash
-uv run groovemap-system-monitor
+uv run --project "$toolkit" groovemap-system-monitor
 ```
 
 ## Convenience recipes
 
 The same commands are exposed through `just check-errors [minutes]`, `just check-queues`,
 `just monitor-queues [seconds]`, `just debug-message <entity> [consumer]`,
-`just healthcheck <process-name>`, and `just system-monitor`.
+`just healthcheck <process-name>`, and `just system-monitor`. They run in the directory `just`
+is invoked from, so call them from the Compose project directory with
+`just --justfile "$toolkit/Justfile" <recipe> [arguments]`.
 The recipes retain the command boundaries above: five are observational, while
 `just debug-message` performs the documented get-and-requeue operation and can affect delivery
 ordering.

@@ -27,12 +27,23 @@ just healthcheck python       # exit code 0 if a matching process is running, 1 
 ```
 
 Commands that inspect a deployment run from that deployment's Compose project directory, with
-the [configuration](docs/configuration.md) set in your environment:
+the [configuration](docs/configuration.md) set in your environment. A bare `uv run` only finds
+the commands inside this checkout, so point it at the checkout with `--project` instead of
+changing into it:
 
 ```bash
-uv run groovemap-check-queues       # RabbitMQ queue snapshot
-uv run groovemap-check-errors 30    # service errors from the last 30 minutes
+toolkit=/path/to/operations-toolkit   # this checkout, after `just setup`
+cd /path/to/deployment                # the directory holding the deployment's Compose file
+uv run --project "$toolkit" groovemap-check-queues       # RabbitMQ queue snapshot
+uv run --project "$toolkit" groovemap-check-errors 30    # service errors from the last 30 minutes
+just --justfile "$toolkit/Justfile" check-errors 30      # the same command through its just wrapper
 ```
+
+The operator `just` wrappers run in the directory you invoke them from, not in the checkout, so
+Docker Compose finds the deployment's project there. Running a Docker-backed command anywhere
+else, including the checkout itself, needs `COMPOSE_FILE` set to the deployment's Compose file
+(and `COMPOSE_PROJECT_NAME` when the project name is not that file's directory name); otherwise
+Docker Compose reports `no configuration file provided`.
 
 ## Supported commands
 
@@ -87,7 +98,8 @@ therefore the same coverage floor.
 Running bare `just` lists those recipes plus the six operator wrappers documented in the
 [command reference](utilities/README.md): `just check-errors`, `just check-queues`,
 `just monitor-queues`, `just healthcheck`, and `just system-monitor` are observational;
-`just debug-message` performs the documented get-and-requeue operation.
+`just debug-message` performs the documented get-and-requeue operation. Unlike the other
+recipes, these six run in the directory `just` is invoked from; see [Quick start](#quick-start).
 
 ## Safe configuration
 
@@ -96,8 +108,8 @@ example values only in an untracked operator environment. Secret-file variables 
 precedence over direct secret variables; never place secret values in shell history,
 documentation, fixtures, or commits.
 
-Live commands should run from the deployment's Compose project directory with
-least-privileged monitoring accounts. Some output can contain deployment metadata or catalog
+Live commands should run from the deployment's Compose project directory (as in
+[Quick start](#quick-start)) with least-privileged monitoring accounts. Some output can contain deployment metadata or catalog
 message content, so handle command output as operational data and do not attach it to public
 issues.
 
