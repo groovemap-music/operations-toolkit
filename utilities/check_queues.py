@@ -1,19 +1,31 @@
 #!/usr/bin/env python3
 """Check RabbitMQ queue status for all consumer services."""
 
+import sys
 import time
 
 import requests
 
 from utilities import queue_metrics
+from utilities._transport import describe_error
 
 
 def _format_rate(rate: float | None) -> str:
     return "n/a" if rate is None else f"{rate:.2f} msg/s"
 
 
-def check_rabbitmq_queues() -> None:
-    """Check the status of all consumer queues in RabbitMQ."""
+def _error(*lines: str) -> int:
+    for line in lines:
+        print(line, file=sys.stderr)
+    return 1
+
+
+def check_rabbitmq_queues() -> int:
+    """Check the status of all consumer queues in RabbitMQ.
+
+    Returns 0 when the endpoint was read (even with no matching queues) and 1 when it could
+    not be, so an unreachable broker is never mistaken for a healthy one.
+    """
     base_url = queue_metrics.prometheus_url()
     interval = queue_metrics.sample_interval()
 
@@ -21,7 +33,7 @@ def check_rabbitmq_queues() -> None:
         first = queue_metrics.fetch_queue_metrics(base_url)
         if not first:
             print("No consumer queues found!")
-            return
+            return 0
 
         started = time.monotonic()
         time.sleep(interval)
@@ -31,7 +43,7 @@ def check_rabbitmq_queues() -> None:
 
         if not data:
             print("No consumer queues found!")
-            return
+            return 0
 
         print("Consumer Queue Status:")
         print("=" * 80)
@@ -61,31 +73,37 @@ def check_rabbitmq_queues() -> None:
                     print(f"      Connection: {consumer['connection_name']}")
 
     except requests.ConnectionError:
-        print(f"Error: Could not connect to RabbitMQ Prometheus endpoint at {queue_metrics.display_endpoint(base_url)}")
-        print("\nMake sure:")
-        print("1. RabbitMQ is running (docker-compose up -d)")
-        print("2. The rabbitmq_prometheus plugin is enabled")
-        print("3. Port 15692 is accessible (or set RABBITMQ_PROMETHEUS_URL)")
+        return _error(
+            f"Error: Could not connect to RabbitMQ Prometheus endpoint at {queue_metrics.display_endpoint(base_url)}",
+            "\nMake sure:",
+            "1. RabbitMQ is running (docker-compose up -d)",
+            "2. The rabbitmq_prometheus plugin is enabled",
+            "3. Port 15692 is accessible (or set RABBITMQ_PROMETHEUS_URL)",
+        )
     except requests.HTTPError as e:
         # requests types `HTTPError.response` as optional — it is unset when the error
         # is raised without a response attached.
         status = e.response.status_code if e.response is not None else "unknown"
-        print(f"Error: HTTP {status} from RabbitMQ Prometheus endpoint")
+        return _error(f"Error: HTTP {status} from RabbitMQ Prometheus endpoint")
     except requests.RequestException as e:
         # Any other request failure: an unsupported or missing scheme (InvalidSchema,
         # MissingSchema), a malformed URL (InvalidURL), a timeout. requests puts the full
         # URL, credentials included, in these messages, so `e` is never printed; only the
         # error type and the credential-free endpoint are.
-        print(
+        return _error(
             f"Error: request to RabbitMQ Prometheus endpoint at {queue_metrics.display_endpoint(base_url)} failed ({type(e).__name__})",
-        )
-        print(
             "\nMake sure RABBITMQ_PROMETHEUS_URL is an http:// or https:// URL "
             f"(default {queue_metrics.DEFAULT_PROMETHEUS_URL}) and the endpoint is reachable.",
         )
     except Exception as e:
-        print(f"Unexpected error: {queue_metrics.redact_url_credentials(str(e), base_url)}")
+        return _error(f"Unexpected error: {queue_metrics.redact_url_credentials(describe_error(e), base_url)}")
+    return 0
+
+
+def main() -> None:
+    """Run the queue check CLI; exit 1 when the endpoint could not be read."""
+    sys.exit(check_rabbitmq_queues())
 
 
 if __name__ == "__main__":
-    check_rabbitmq_queues()
+    main()

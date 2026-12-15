@@ -7,11 +7,11 @@ from utilities import catalog_contract, secrets
 
 EXPECTED_COMMANDS = {
     "groovemap-check-errors": "utilities.check_errors:main",
-    "groovemap-check-queues": "utilities.check_queues:check_rabbitmq_queues",
+    "groovemap-check-queues": "utilities.check_queues:main",
     "groovemap-debug-message": "utilities.debug_message:main",
     "groovemap-healthcheck": "utilities.healthcheck:main",
     "groovemap-monitor-queues": "utilities.monitor_queues:main",
-    "groovemap-system-monitor": "utilities.system_monitor:monitor_system",
+    "groovemap-system-monitor": "utilities.system_monitor:main",
 }
 CATALOG_FUNCTIONS = {
     "dead_letter_exchange_name",

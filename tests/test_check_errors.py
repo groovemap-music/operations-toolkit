@@ -16,6 +16,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from utilities import check_errors
+from utilities._transport import ObservationError
 
 
 def _completed(stdout: str) -> MagicMock:
@@ -49,19 +50,58 @@ def test_check_service_errors_no_matches() -> None:
         assert check_errors.check_service_errors("graphinator") == []
 
 
-def test_check_service_errors_handles_called_process_error() -> None:
-    exc = subprocess.CalledProcessError(1, ["docker"])
-    with patch.object(check_errors.subprocess, "run", side_effect=exc):
-        errors = check_errors.check_service_errors("graphinator")
-    assert len(errors) == 1
-    assert "Error getting logs" in errors[0]
+def test_check_service_errors_raises_dockers_stderr_instead_of_counting_it() -> None:
+    stderr = "no configuration file provided: not found\n"
+    exc = subprocess.CalledProcessError(1, ["docker"], stderr=stderr)
+    with patch.object(check_errors.subprocess, "run", side_effect=exc), pytest.raises(ObservationError) as raised:
+        check_errors.check_service_errors("graphinator")
+    assert str(raised.value) == "no configuration file provided: not found"
 
 
 def test_check_service_errors_handles_timeout() -> None:
     exc = subprocess.TimeoutExpired(["docker"], 60)
-    with patch.object(check_errors.subprocess, "run", side_effect=exc):
-        errors = check_errors.check_service_errors("graphinator")
-    assert "Error getting logs" in errors[0]
+    with patch.object(check_errors.subprocess, "run", side_effect=exc), pytest.raises(ObservationError, match="timed out after 60 seconds"):
+        check_errors.check_service_errors("graphinator")
+
+
+def test_main_reports_unreadable_logs_without_counting_them_and_exits_one(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """No Compose project: every read fails. That is not "0 errors", and it is not 6 errors."""
+    monkeypatch.setattr(check_errors.sys, "argv", ["check_errors.py"])
+    exc = subprocess.CalledProcessError(1, ["docker"], stderr="no configuration file provided: not found\n")
+    with patch.object(check_errors.subprocess, "run", side_effect=exc), pytest.raises(SystemExit) as exit_info:
+        check_errors.main()
+
+    assert exit_info.value.code == 1
+    captured = capsys.readouterr()
+    assert captured.out.count("✗ Could not read logs: no configuration file provided: not found") == 6
+    assert "Total errors found: 0 (logs unreadable for 6 of 6 services)" in captured.out
+    assert "No errors found" not in captured.out
+    assert "💡 Tip:" not in captured.out
+    assert captured.err == f"Error: could not read logs for 6 of 6 services: {', '.join(check_errors.SERVICES)}\n"
+
+
+def test_main_still_reports_the_readable_services_when_one_fails(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(check_errors.sys, "argv", ["check_errors.py"])
+
+    def fake(service: str, _window: int) -> list[str]:
+        if service == "tableinator":
+            raise ObservationError('service "tableinator" is not running')
+        return ["ERROR boom"] if service == "graphinator" else []
+
+    with patch.object(check_errors, "check_service_errors", side_effect=fake), pytest.raises(SystemExit) as exit_info:
+        check_errors.main()
+
+    assert exit_info.value.code == 1
+    captured = capsys.readouterr()
+    assert "Total errors found: 1 (logs unreadable for 1 of 6 services)" in captured.out
+    assert 'Could not read logs: service "tableinator" is not running' in captured.out
+    assert captured.err == "Error: could not read logs for 1 of 6 services: tableinator\n"
 
 
 def test_main_reports_grouped_errors(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:

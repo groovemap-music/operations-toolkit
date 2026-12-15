@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import socket
 from unittest.mock import patch
 
 import pytest
@@ -36,7 +37,7 @@ def _run(first: list[dict], second: list[dict], connections=None):
 def _check(first, second, connections=None):
     p1, p2, p3, p4 = _run(first, second, connections)
     with p1 as fetch, p2, p3 as sleep, p4:
-        check_queues.check_rabbitmq_queues()
+        assert check_queues.check_rabbitmq_queues() == 0
     return fetch, sleep
 
 
@@ -79,7 +80,7 @@ def test_consumer_lookup_unavailable_is_reported(capsys) -> None:
 
 def test_no_consumer_queues(capsys) -> None:
     with patch.object(check_queues.queue_metrics, "fetch_queue_metrics", return_value=[]) as fetch:
-        check_queues.check_rabbitmq_queues()
+        assert check_queues.check_rabbitmq_queues() == 0
     assert "No consumer queues found!" in capsys.readouterr().out
     assert fetch.call_count == 1
 
@@ -95,8 +96,8 @@ def test_queue_without_consumers_omits_details(capsys) -> None:
 def test_connection_error_reports_endpoint_without_credentials(capsys, monkeypatch) -> None:
     monkeypatch.setenv("RABBITMQ_PROMETHEUS_URL", "http://user:secret@rmq.example.test:15692")
     with patch.object(check_queues.queue_metrics, "fetch_queue_metrics", side_effect=requests.ConnectionError("boom")):
-        check_queues.check_rabbitmq_queues()
-    out = capsys.readouterr().out
+        assert check_queues.check_rabbitmq_queues() == 1
+    out = capsys.readouterr().err
     assert "Could not connect to RabbitMQ Prometheus endpoint at http://rmq.example.test:15692" in out
     assert "secret" not in out
     assert "rabbitmq_prometheus" in out
@@ -106,20 +107,20 @@ def test_http_error_reports_status(capsys) -> None:
     response = requests.Response()
     response.status_code = 503
     with patch.object(check_queues.queue_metrics, "fetch_queue_metrics", side_effect=requests.HTTPError(response=response)):
-        check_queues.check_rabbitmq_queues()
-    assert "HTTP 503 from RabbitMQ Prometheus endpoint" in capsys.readouterr().out
+        assert check_queues.check_rabbitmq_queues() == 1
+    assert "HTTP 503 from RabbitMQ Prometheus endpoint" in capsys.readouterr().err
 
 
 def test_http_error_without_response(capsys) -> None:
     with patch.object(check_queues.queue_metrics, "fetch_queue_metrics", side_effect=requests.HTTPError()):
-        check_queues.check_rabbitmq_queues()
-    assert "HTTP unknown from RabbitMQ Prometheus endpoint" in capsys.readouterr().out
+        assert check_queues.check_rabbitmq_queues() == 1
+    assert "HTTP unknown from RabbitMQ Prometheus endpoint" in capsys.readouterr().err
 
 
 def test_unexpected_error(capsys) -> None:
     with patch.object(check_queues.queue_metrics, "fetch_queue_metrics", side_effect=RuntimeError("kaput")):
-        check_queues.check_rabbitmq_queues()
-    assert "Unexpected error: kaput" in capsys.readouterr().out
+        assert check_queues.check_rabbitmq_queues() == 1
+    assert "Unexpected error: RuntimeError: kaput" in capsys.readouterr().err
 
 
 # Fake credentials only. Each URL makes requests fail before any connection is attempted
@@ -140,8 +141,8 @@ _FAKE_PASSWORD = "FAKE-pw-not-real"
 def test_bad_url_request_error_never_prints_credentials(capsys, monkeypatch, url: str, endpoint: str) -> None:
     monkeypatch.setenv("RABBITMQ_PROMETHEUS_URL", url)
     with patch.object(check_queues.time, "sleep") as sleep:
-        check_queues.check_rabbitmq_queues()
-    out = capsys.readouterr().out
+        assert check_queues.check_rabbitmq_queues() == 1
+    out = capsys.readouterr().err
     assert _FAKE_PASSWORD not in out
     assert "observer" not in out
     assert "Unexpected error" not in out
@@ -154,8 +155,8 @@ def test_other_request_error_reports_type_not_message(capsys, monkeypatch) -> No
     monkeypatch.setenv("RABBITMQ_PROMETHEUS_URL", f"http://observer:{_FAKE_PASSWORD}@rmq.example.test:15692")
     error = requests.ReadTimeout(f"read timed out: http://observer:{_FAKE_PASSWORD}@rmq.example.test:15692/metrics/detailed")
     with patch.object(check_queues.queue_metrics, "fetch_queue_metrics", side_effect=error):
-        check_queues.check_rabbitmq_queues()
-    out = capsys.readouterr().out
+        assert check_queues.check_rabbitmq_queues() == 1
+    out = capsys.readouterr().err
     assert "Error: request to RabbitMQ Prometheus endpoint at http://rmq.example.test:15692 failed (ReadTimeout)" in out
     assert _FAKE_PASSWORD not in out
     assert "read timed out" not in out
@@ -165,9 +166,9 @@ def test_unexpected_error_redacts_url_credentials(capsys, monkeypatch) -> None:
     url = f"http://observer:{_FAKE_PASSWORD}@rmq.example.test:15692"
     monkeypatch.setenv("RABBITMQ_PROMETHEUS_URL", url)
     with patch.object(check_queues.queue_metrics, "fetch_queue_metrics", side_effect=RuntimeError(f"bad body from {url}/metrics")):
-        check_queues.check_rabbitmq_queues()
-    out = capsys.readouterr().out
-    assert "Unexpected error: bad body from http://rmq.example.test:15692/metrics" in out
+        assert check_queues.check_rabbitmq_queues() == 1
+    out = capsys.readouterr().err
+    assert "Unexpected error: RuntimeError: bad body from http://rmq.example.test:15692/metrics" in out
     assert _FAKE_PASSWORD not in out
     assert "observer" not in out
 
@@ -175,3 +176,36 @@ def test_unexpected_error_redacts_url_credentials(capsys, monkeypatch) -> None:
 def test_queues_vanish_between_samples(capsys) -> None:
     _check([_queue("groovemap-discogs-graphinator-artists")], [])
     assert "No consumer queues found!" in capsys.readouterr().out
+
+
+def test_errors_go_to_stderr_not_the_report(capsys) -> None:
+    with patch.object(check_queues.queue_metrics, "fetch_queue_metrics", side_effect=requests.ConnectionError("boom")):
+        assert check_queues.check_rabbitmq_queues() == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.startswith("Error: Could not connect")
+
+
+def test_unexpected_error_without_text_names_its_type(capsys) -> None:
+    with patch.object(check_queues.queue_metrics, "fetch_queue_metrics", side_effect=RuntimeError()):
+        assert check_queues.check_rabbitmq_queues() == 1
+    assert capsys.readouterr().err == "Unexpected error: RuntimeError\n"
+
+
+@pytest.mark.parametrize(("result", "code"), [(0, 0), (1, 1)])
+def test_main_exits_with_the_check_status(result: int, code: int) -> None:
+    with patch.object(check_queues, "check_rabbitmq_queues", return_value=result), pytest.raises(SystemExit) as exit_info:
+        check_queues.main()
+    assert exit_info.value.code == code
+
+
+def test_console_command_exits_one_when_nothing_listens(monkeypatch) -> None:
+    """The evidence scenario: nothing listening on the metrics port used to exit 0."""
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    # The port is closed again here, so a connection to it is refused.
+    monkeypatch.setenv("RABBITMQ_PROMETHEUS_URL", f"http://127.0.0.1:{port}")
+    with pytest.raises(SystemExit) as exit_info:
+        check_queues.main()
+    assert exit_info.value.code == 1

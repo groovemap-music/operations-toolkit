@@ -3,41 +3,55 @@
 import json
 import os
 import subprocess  # nosec B404
+import sys
 import urllib.parse
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import requests
 
 from utilities import queue_metrics
-from utilities._transport import DockerUnavailableError, docker_compose_output, docker_run
+from utilities._transport import DockerUnavailableError, ObservationError, command_failure, docker_compose_output, docker_run
 from utilities.catalog_contract import DISCOGS_EXCHANGE_PREFIX, MUSICBRAINZ_EXCHANGE_PREFIX
 from utilities.secrets import get_secret
 
 
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+
+# Every collector below returns what it observed or raises: DockerUnavailableError when the
+# Docker CLI cannot run, ObservationError (whose text is the cause) when the target could not
+# be read. A failure is never returned as an empty result.
+
+
 def get_docker_stats() -> list[dict[str, Any]]:
-    """Get Docker container statistics; raises DockerUnavailableError when the Docker CLI cannot run."""
+    """Get the Compose project's containers; an empty list means the project has none running."""
     try:
         output = docker_compose_output(subprocess.run, "ps", "--format", "json").strip()
-        containers = json.loads(output) if output.startswith("[") else [json.loads(line) for line in output.split("\n") if line]
-        return containers
-    except subprocess.CalledProcessError, subprocess.TimeoutExpired:
-        return []
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
+        raise ObservationError(command_failure(e)) from e
+    try:
+        containers: list[dict[str, Any]] = json.loads(output) if output.startswith("[") else [json.loads(line) for line in output.split("\n") if line]
+    except ValueError as e:
+        raise ObservationError(f"unreadable docker compose ps output ({type(e).__name__})") from e
+    return containers
 
 
-def get_queue_stats(base_url: str | None = None) -> list[dict[str, Any]] | None:
-    """Fetch queue statistics from the RabbitMQ Prometheus endpoint."""
+def get_queue_stats(base_url: str | None = None) -> list[dict[str, Any]]:
+    """Fetch queue statistics from the RabbitMQ Prometheus endpoint; an empty list means no queues."""
+    base_url = base_url or queue_metrics.prometheus_url()
     try:
         return queue_metrics.fetch_queue_metrics(base_url)
-    except requests.RequestException:
-        return None
+    except requests.RequestException as e:
+        raise ObservationError(queue_metrics.describe_request_error(e, base_url)) from e
 
 
 def get_service_logs(service: str, lines: int = 20) -> str:
-    """Get recent logs from a service; raises DockerUnavailableError when the Docker CLI cannot run."""
+    """Get recent logs from a service."""
     try:
         return docker_compose_output(subprocess.run, "logs", service, f"--tail={lines}")
-    except subprocess.CalledProcessError, subprocess.TimeoutExpired:
-        return ""
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
+        raise ObservationError(command_failure(e)) from e
 
 
 def _cypher_shell(query: str, env: dict[str, str]) -> str:
@@ -152,11 +166,8 @@ def check_neo4j_status() -> str:
         if not labels:
             return "label, count\n"
         return _cypher_shell(build_node_count_query(labels), env)
-    except DockerUnavailableError as e:
-        return f"Error: {e}"
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
-        stderr = getattr(e, "stderr", None)
-        return f"Error: {stderr}" if isinstance(stderr, str) and stderr else f"Error: {e}"
+        raise ObservationError(command_failure(e, redact=[neo4j_password])) from e
 
 
 def check_postgres_status() -> str:
@@ -183,46 +194,57 @@ def check_postgres_status() -> str:
         )
         stdout: str = result.stdout
         return stdout
-    except DockerUnavailableError as e:
-        return f"Error: {e}"
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
-        stderr = getattr(e, "stderr", None)
-        return f"Error: {stderr}" if isinstance(stderr, str) and stderr else f"Error: {e}"
+        raise ObservationError(command_failure(e)) from e
 
 
-def monitor_system() -> None:
-    """Monitor the entire system."""
+def _observe[T](collect: Callable[[], T]) -> tuple[T | None, str | None]:
+    """Run one collector and return (result, None), or (None, the line explaining the failure)."""
+    try:
+        return collect(), None
+    except DockerUnavailableError as e:
+        return None, f"Docker unavailable: {e}"
+    except ObservationError as e:
+        return None, str(e)
+
+
+SERVICES = ["extractor-discogs", "extractor-musicbrainz", "graphinator", "tableinator", "brainzgraphinator", "brainztableinator"]
+
+
+def monitor_system() -> int:
+    """Print a snapshot of the whole system.
+
+    Returns 0 when every section was observed and 1 when any could not be, so a missing
+    Compose project or an unreachable database never reads as a healthy run.
+    """
+    unobserved: list[str] = []
+
     print("System Monitor for GrooveMap")
     print("=" * 80)
 
     print("\n📦 Docker Container Status:")
     print("-" * 40)
-    docker_problem: str | None = None
-    try:
-        containers = get_docker_stats()
-    except DockerUnavailableError as e:
-        docker_problem = str(e)
-        containers = []
-    if containers:
+    containers, problem = _observe(get_docker_stats)
+    if containers is None:
+        unobserved.append("containers")
+        print(f"  {_unavailable('Unable to fetch container status', problem)}")
+    elif not containers:
+        print("  No containers in the Compose project")
+    else:
         for container in containers:
             health = container.get("Health", "N/A")
             status = container.get("State", "unknown")
             name = container.get("Name", "unknown")
             print(f"  {name:<30} Status: {status:<15} Health: {health}")
-    elif docker_problem:
-        print(f"  Docker unavailable: {docker_problem}")
-    else:
-        print("  Unable to fetch container status")
 
     print("\n📬 RabbitMQ Queue Status:")
     print("-" * 40)
-    queues = get_queue_stats()
-    # get_queue_stats() returns None only on a genuine fetch failure
-    # (RequestException); an empty list is a successful 200 response from a broker
-    # with no queues declared yet and must not be conflated with a connectivity
-    # error. This mirrors the regression guard in monitor_queues.py.
+    queues, problem = _observe(get_queue_stats)
+    # An empty list is a successful 200 response from a broker with no queues declared yet
+    # and must not be conflated with a fetch failure. This mirrors monitor_queues.py.
     if queues is None:
-        print("  Unable to fetch queue data")
+        unobserved.append("RabbitMQ queues")
+        print(f"  Unable to fetch queue data: {problem}")
     elif not queues:
         print("  No queues declared yet")
     else:
@@ -240,35 +262,37 @@ def monitor_system() -> None:
 
     print("\n🔷 Neo4j Database Status:")
     print("-" * 40)
-    neo4j_status = check_neo4j_status()
-    if not neo4j_status.startswith("Error:"):
-        print(neo4j_status)
-    elif "Docker CLI" in neo4j_status:
-        print("  Docker unavailable: " + neo4j_status.removeprefix("Error: "))
+    neo4j_status, problem = _observe(check_neo4j_status)
+    if neo4j_status is None:
+        unobserved.append("Neo4j")
+        print(f"  {_unavailable('Unable to query Neo4j', problem)}")
     else:
-        print("  Unable to connect to Neo4j")
+        print(neo4j_status)
 
     print("\n🐘 PostgreSQL Database Status:")
     print("-" * 40)
-    postgres_status = check_postgres_status()
-    if not postgres_status.startswith("Error:"):
-        print(postgres_status)
-    elif "Docker CLI" in postgres_status:
-        print("  Docker unavailable: " + postgres_status.removeprefix("Error: "))
+    postgres_status, problem = _observe(check_postgres_status)
+    if postgres_status is None:
+        unobserved.append("PostgreSQL")
+        print(f"  {_unavailable('Unable to query PostgreSQL', problem)}")
     else:
-        print("  Unable to connect to PostgreSQL")
+        print(postgres_status)
 
     print("\n⚠️  Recent Errors (last 50 lines):")
     print("-" * 40)
-    services = ["extractor-discogs", "extractor-musicbrainz", "graphinator", "tableinator", "brainzgraphinator", "brainztableinator"]
     error_found = False
-    for service in services:
+    unreadable: list[str] = []
+    for service in SERVICES:
         try:
             logs = get_service_logs(service, 50)
         except DockerUnavailableError as e:
             print(f"  Docker unavailable: {e}")
-            error_found = True
+            unreadable = SERVICES
             break
+        except ObservationError as e:
+            unreadable.append(service)
+            print(f"\n  {service}: could not read logs: {e}")
+            continue
         errors = [line for line in logs.split("\n") if "ERROR" in line or "Failed" in line]
         if errors:
             error_found = True
@@ -276,11 +300,30 @@ def monitor_system() -> None:
             for error in errors[-5:]:  # Show last 5 errors
                 print(f"    {error[:100]}...")
 
-    if not error_found:
+    if unreadable:
+        unobserved.append(f"logs of {len(unreadable)} of {len(SERVICES)} services")
+    elif not error_found:
         print("  No recent errors found in service logs")
 
     print("\n" + "=" * 80)
 
+    if unobserved:
+        print(f"Error: could not observe {', '.join(unobserved)}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def _unavailable(heading: str, problem: str | None) -> str:
+    # A missing Docker CLI is its own line, so it reads the same in every Docker-backed section.
+    if problem is not None and problem.startswith("Docker unavailable:"):
+        return problem
+    return f"{heading}: {problem}"
+
+
+def main() -> None:
+    """Run the system monitor CLI; exit 1 when any section could not be observed."""
+    sys.exit(monitor_system())
+
 
 if __name__ == "__main__":
-    monitor_system()
+    main()
