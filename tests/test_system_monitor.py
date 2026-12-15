@@ -11,13 +11,22 @@ import subprocess
 from typing import TYPE_CHECKING
 from unittest.mock import MagicMock, patch
 
+import pytest
 import requests
 
 from utilities import system_monitor
+from utilities._transport import ObservationError
 
 
 if TYPE_CHECKING:
-    import pytest
+    from collections.abc import Callable
+
+
+# Fake credentials and stderr as Docker, cypher-shell and psql print them.
+_FAKE_PASSWORD = "FAKE-pw-not-real"
+_NO_PROJECT = "no configuration file provided: not found\n"
+_NO_NEO4J = "Error response from daemon: No such container: groovemap-neo4j\n"
+_WRONG_ROLE = 'psql: error: connection to server on socket "/var/run/postgresql/.s.PGSQL.5432" failed: FATAL:  role "nobody" does not exist\n'
 
 
 def _completed(stdout: str) -> MagicMock:
@@ -44,14 +53,33 @@ def test_get_docker_stats_json_lines() -> None:
     assert result == [{"Name": "a"}, {"Name": "b"}]
 
 
-def test_get_docker_stats_called_process_error() -> None:
-    with patch.object(system_monitor.subprocess, "run", side_effect=subprocess.CalledProcessError(1, ["docker"])):
+def test_get_docker_stats_no_containers_is_an_empty_list() -> None:
+    with patch.object(system_monitor.subprocess, "run", return_value=_completed("")):
         assert system_monitor.get_docker_stats() == []
+
+
+def test_get_docker_stats_no_compose_project_raises_dockers_stderr() -> None:
+    """The evidence: no Compose project printed only "Unable to fetch container status"."""
+    exc = subprocess.CalledProcessError(1, ["docker"], stderr=_NO_PROJECT)
+    with patch.object(system_monitor.subprocess, "run", side_effect=exc), pytest.raises(ObservationError) as raised:
+        system_monitor.get_docker_stats()
+    assert str(raised.value) == "no configuration file provided: not found"
 
 
 def test_get_docker_stats_timeout() -> None:
-    with patch.object(system_monitor.subprocess, "run", side_effect=subprocess.TimeoutExpired(["docker"], 60)):
-        assert system_monitor.get_docker_stats() == []
+    with (
+        patch.object(system_monitor.subprocess, "run", side_effect=subprocess.TimeoutExpired(["docker"], 60)),
+        pytest.raises(ObservationError, match="timed out after 60 seconds"),
+    ):
+        system_monitor.get_docker_stats()
+
+
+def test_get_docker_stats_unreadable_output() -> None:
+    with (
+        patch.object(system_monitor.subprocess, "run", return_value=_completed("not json")),
+        pytest.raises(ObservationError, match="JSONDecodeError"),
+    ):
+        system_monitor.get_docker_stats()
 
 
 # --------------------------------------------------------------------------- #
@@ -63,9 +91,12 @@ def test_get_queue_stats_success() -> None:
     fetch.assert_called_once_with("http://prom:15692")
 
 
-def test_get_queue_stats_error() -> None:
-    with patch.object(system_monitor.queue_metrics, "fetch_queue_metrics", side_effect=requests.RequestException()):
-        assert system_monitor.get_queue_stats() is None
+def test_get_queue_stats_error_names_the_endpoint_without_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RABBITMQ_PROMETHEUS_URL", f"http://observer:{_FAKE_PASSWORD}@rmq.example.test:15692")
+    error = requests.ConnectionError(f"refused: http://observer:{_FAKE_PASSWORD}@rmq.example.test:15692/metrics/detailed")
+    with patch.object(system_monitor.queue_metrics, "fetch_queue_metrics", side_effect=error), pytest.raises(ObservationError) as raised:
+        system_monitor.get_queue_stats()
+    assert str(raised.value) == "could not connect to http://rmq.example.test:15692 (ConnectionError)"
 
 
 # --------------------------------------------------------------------------- #
@@ -79,8 +110,11 @@ def test_get_service_logs_success() -> None:
 
 
 def test_get_service_logs_error() -> None:
-    with patch.object(system_monitor.subprocess, "run", side_effect=subprocess.TimeoutExpired(["docker"], 60)):
-        assert system_monitor.get_service_logs("graphinator") == ""
+    with (
+        patch.object(system_monitor.subprocess, "run", side_effect=subprocess.TimeoutExpired(["docker"], 60)),
+        pytest.raises(ObservationError, match="timed out after 60 seconds"),
+    ):
+        system_monitor.get_service_logs("graphinator")
 
 
 # --------------------------------------------------------------------------- #
@@ -196,16 +230,27 @@ def test_postgres_query_uses_relid_not_unquoted_name() -> None:
     assert "||'.'||" not in sql
 
 
-def test_check_neo4j_status_error_with_stderr() -> None:
-    exc = subprocess.CalledProcessError(1, ["docker"], stderr="boom")
-    with patch.object(system_monitor.subprocess, "run", side_effect=exc):
-        assert system_monitor.check_neo4j_status() == "Error: boom"
+def test_check_neo4j_status_no_such_container_raises_dockers_stderr() -> None:
+    """The evidence: a missing container printed "Unable to connect to Neo4j"."""
+    exc = subprocess.CalledProcessError(1, ["docker"], stderr=_NO_NEO4J)
+    with patch.object(system_monitor.subprocess, "run", side_effect=exc), pytest.raises(ObservationError) as raised:
+        system_monitor.check_neo4j_status()
+    assert str(raised.value) == "Error response from daemon: No such container: groovemap-neo4j"
 
 
 def test_check_neo4j_status_error_without_stderr() -> None:
-    exc = subprocess.TimeoutExpired(["docker"], 60)
-    with patch.object(system_monitor.subprocess, "run", side_effect=exc):
-        assert system_monitor.check_neo4j_status().startswith("Error:")
+    exc = subprocess.CalledProcessError(2, ["docker"], stderr="")
+    with patch.object(system_monitor.subprocess, "run", side_effect=exc), pytest.raises(ObservationError, match=r"^exit status 2$"):
+        system_monitor.check_neo4j_status()
+
+
+def test_check_neo4j_status_error_never_contains_the_password(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("NEO4J_PASSWORD", _FAKE_PASSWORD)
+    monkeypatch.delenv("NEO4J_PASSWORD_FILE", raising=False)
+    exc = subprocess.CalledProcessError(1, ["docker"], stderr=f"auth failed for neo4j/{_FAKE_PASSWORD}\n")
+    with patch.object(system_monitor.subprocess, "run", side_effect=exc), pytest.raises(ObservationError) as raised:
+        system_monitor.check_neo4j_status()
+    assert str(raised.value) == "auth failed for neo4j/***"
 
 
 def test_check_postgres_status_success() -> None:
@@ -213,15 +258,20 @@ def test_check_postgres_status_success() -> None:
         assert system_monitor.check_postgres_status() == "relname | size"
 
 
-def test_check_postgres_status_error_with_stderr() -> None:
-    exc = subprocess.CalledProcessError(1, ["docker"], stderr="db down")
-    with patch.object(system_monitor.subprocess, "run", side_effect=exc):
-        assert system_monitor.check_postgres_status() == "Error: db down"
+def test_check_postgres_status_wrong_role_raises_psqls_stderr() -> None:
+    """The evidence: a wrong role printed "Unable to connect to PostgreSQL"."""
+    exc = subprocess.CalledProcessError(2, ["docker"], stderr=_WRONG_ROLE)
+    with patch.object(system_monitor.subprocess, "run", side_effect=exc), pytest.raises(ObservationError) as raised:
+        system_monitor.check_postgres_status()
+    assert str(raised.value) == _WRONG_ROLE.splitlines()[0]
 
 
-def test_check_postgres_status_error_without_stderr() -> None:
-    with patch.object(system_monitor.subprocess, "run", side_effect=subprocess.TimeoutExpired(["docker"], 60)):
-        assert system_monitor.check_postgres_status().startswith("Error:")
+def test_check_postgres_status_timeout() -> None:
+    with (
+        patch.object(system_monitor.subprocess, "run", side_effect=subprocess.TimeoutExpired(["docker"], 60)),
+        pytest.raises(ObservationError, match="timed out after 60 seconds"),
+    ):
+        system_monitor.check_postgres_status()
 
 
 # --------------------------------------------------------------------------- #
@@ -237,9 +287,11 @@ def test_monitor_system_all_healthy(capsys) -> None:
         patch.object(system_monitor, "check_postgres_status", return_value="pg ok"),
         patch.object(system_monitor, "get_service_logs", return_value="INFO all good"),
     ):
-        system_monitor.monitor_system()
+        assert system_monitor.monitor_system() == 0
 
-    out = capsys.readouterr().out
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    out = captured.out
     assert "groovemap-graphinator" in out
     assert "Total messages: 3" in out
     assert "neo4j ok" in out
@@ -265,9 +317,10 @@ def test_monitor_system_honors_overridden_queue_prefixes(capsys) -> None:
         patch.object(system_monitor, "check_postgres_status", return_value="pg ok"),
         patch.object(system_monitor, "get_service_logs", return_value="INFO all good"),
     ):
-        system_monitor.monitor_system()
+        assert system_monitor.monitor_system() == 0
 
     out = capsys.readouterr().out
+    assert "No containers in the Compose project" in out
     assert "Total messages: 7" in out
     # Labels are shortened using the overridden prefixes, not left fully qualified.
     assert "graphinator-artists" in out
@@ -275,25 +328,62 @@ def test_monitor_system_honors_overridden_queue_prefixes(capsys) -> None:
     assert "staging-discogs-graphinator-artists" not in out
 
 
-def test_monitor_system_all_unavailable(capsys) -> None:
+def _raise(cause: str) -> Callable[..., None]:
+    def collector(*_args: object) -> None:
+        raise ObservationError(cause)
+
+    return collector
+
+
+def test_monitor_system_all_unavailable_shows_each_cause_and_returns_one(capsys) -> None:
     def fake_logs(service: str, _lines: int = 20) -> str:
+        if service == "tableinator":
+            raise ObservationError('service "tableinator" is not running')
         return "ERROR something Failed badly" if service == "graphinator" else ""
 
     with (
-        patch.object(system_monitor, "get_docker_stats", return_value=[]),
-        patch.object(system_monitor, "get_queue_stats", return_value=None),
-        patch.object(system_monitor, "check_neo4j_status", return_value="Error: no neo4j"),
-        patch.object(system_monitor, "check_postgres_status", return_value="Error: no pg"),
+        patch.object(system_monitor, "get_docker_stats", side_effect=_raise("no configuration file provided: not found")),
+        patch.object(system_monitor, "get_queue_stats", side_effect=_raise("could not connect to http://localhost:15692 (ConnectionError)")),
+        patch.object(system_monitor, "check_neo4j_status", side_effect=_raise("Error response from daemon: No such container: groovemap-neo4j")),
+        patch.object(system_monitor, "check_postgres_status", side_effect=_raise(_WRONG_ROLE.splitlines()[0])),
         patch.object(system_monitor, "get_service_logs", side_effect=fake_logs),
     ):
-        system_monitor.monitor_system()
+        assert system_monitor.monitor_system() == 1
 
-    out = capsys.readouterr().out
-    assert "Unable to fetch container status" in out
-    assert "Unable to fetch queue data" in out
-    assert "Unable to connect to Neo4j" in out
-    assert "Unable to connect to PostgreSQL" in out
+    captured = capsys.readouterr()
+    out = captured.out
+    assert "Unable to fetch container status: no configuration file provided: not found" in out
+    assert "Unable to fetch queue data: could not connect to http://localhost:15692 (ConnectionError)" in out
+    assert "Unable to query Neo4j: Error response from daemon: No such container: groovemap-neo4j" in out
+    assert f"Unable to query PostgreSQL: {_WRONG_ROLE.splitlines()[0]}" in out
+    assert 'tableinator: could not read logs: service "tableinator" is not running' in out
     assert "graphinator:" in out
+    assert "No recent errors found" not in out
+    assert captured.err == "Error: could not observe containers, RabbitMQ queues, Neo4j, PostgreSQL, logs of 1 of 6 services\n"
+
+
+def test_monitor_system_unreadable_logs_are_not_reported_as_no_errors(capsys) -> None:
+    """A log read failure used to return "" and print "No recent errors found"."""
+    with (
+        patch.object(system_monitor, "get_docker_stats", return_value=[]),
+        patch.object(system_monitor, "get_queue_stats", return_value=[]),
+        patch.object(system_monitor, "check_neo4j_status", return_value="neo4j ok"),
+        patch.object(system_monitor, "check_postgres_status", return_value="pg ok"),
+        patch.object(system_monitor.subprocess, "run", side_effect=subprocess.CalledProcessError(1, ["docker"], stderr=_NO_PROJECT)),
+    ):
+        assert system_monitor.monitor_system() == 1
+
+    captured = capsys.readouterr()
+    assert captured.out.count("could not read logs: no configuration file provided: not found") == 6
+    assert "No recent errors found" not in captured.out
+    assert captured.err == "Error: could not observe logs of 6 of 6 services\n"
+
+
+@pytest.mark.parametrize(("status", "code"), [(0, 0), (1, 1)])
+def test_main_exits_with_the_monitor_status(status: int, code: int) -> None:
+    with patch.object(system_monitor, "monitor_system", return_value=status), pytest.raises(SystemExit) as exit_info:
+        system_monitor.main()
+    assert exit_info.value.code == code
 
 
 def test_monitor_system_empty_queue_list_is_not_a_fetch_failure(capsys) -> None:
@@ -305,11 +395,11 @@ def test_monitor_system_empty_queue_list_is_not_a_fetch_failure(capsys) -> None:
     with (
         patch.object(system_monitor, "get_docker_stats", return_value=[]),
         patch.object(system_monitor, "get_queue_stats", return_value=[]),
-        patch.object(system_monitor, "check_neo4j_status", return_value="Error: no neo4j"),
-        patch.object(system_monitor, "check_postgres_status", return_value="Error: no pg"),
+        patch.object(system_monitor, "check_neo4j_status", return_value="neo4j ok"),
+        patch.object(system_monitor, "check_postgres_status", return_value="pg ok"),
         patch.object(system_monitor, "get_service_logs", return_value=""),
     ):
-        system_monitor.monitor_system()
+        assert system_monitor.monitor_system() == 0
 
     out = capsys.readouterr().out
     assert "Unable to fetch queue data" not in out
@@ -326,9 +416,9 @@ def test_monitor_system_scans_split_extractor_services() -> None:
 
     with (
         patch.object(system_monitor, "get_docker_stats", return_value=[]),
-        patch.object(system_monitor, "get_queue_stats", return_value=None),
-        patch.object(system_monitor, "check_neo4j_status", return_value="Error:"),
-        patch.object(system_monitor, "check_postgres_status", return_value="Error:"),
+        patch.object(system_monitor, "get_queue_stats", return_value=[]),
+        patch.object(system_monitor, "check_neo4j_status", return_value=""),
+        patch.object(system_monitor, "check_postgres_status", return_value=""),
         patch.object(system_monitor, "get_service_logs", side_effect=record),
     ):
         system_monitor.monitor_system()
@@ -348,9 +438,11 @@ def test_monitor_system_reports_missing_docker_and_continues(
     monkeypatch.setenv("PATH", "")  # no docker binary can be found
     queue_stats = [{"name": "q", "messages": 3, "messages_ready": 3, "messages_unacknowledged": 0}]
     with patch.object(system_monitor, "get_queue_stats", return_value=queue_stats) as get_queues:
-        system_monitor.monitor_system()
+        assert system_monitor.monitor_system() == 1
     get_queues.assert_called_once()
-    out = capsys.readouterr().out
+    captured = capsys.readouterr()
+    assert captured.err == "Error: could not observe containers, Neo4j, PostgreSQL, logs of 6 of 6 services\n"
+    out = captured.out
     assert out.count("Docker unavailable: Docker CLI not found on PATH") == 4
     assert "Total messages: 3" in out  # the non-Docker check still ran
     assert "Traceback" not in out

@@ -215,3 +215,32 @@ def test_consumer_connections_bad_output_is_unavailable() -> None:
     result = MagicMock()
     result.stdout = "not json"
     assert queue_metrics.consumer_connections("rmq", run=MagicMock(return_value=result)) is None
+
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        (
+            requests.ConnectionError("http://observer:FAKE-pw@rmq.example.test:15692 refused"),
+            "could not connect to http://rmq.example.test:15692 (ConnectionError)",
+        ),
+        (
+            requests.ConnectTimeout("http://observer:FAKE-pw@rmq.example.test:15692"),
+            "could not connect to http://rmq.example.test:15692 (ConnectTimeout)",
+        ),
+        (requests.ReadTimeout("http://observer:FAKE-pw@rmq.example.test:15692"), "request to http://rmq.example.test:15692 failed (ReadTimeout)"),
+        (requests.HTTPError(), "HTTP unknown from http://rmq.example.test:15692"),
+    ],
+)
+def test_describe_request_error_never_includes_the_url_text(error: requests.RequestException, expected: str) -> None:
+    description = queue_metrics.describe_request_error(error, "http://observer:FAKE-pw@rmq.example.test:15692")
+    assert description == expected
+    assert "FAKE-pw" not in description
+
+
+def test_describe_request_error_reports_the_http_status() -> None:
+    response = requests.Response()
+    response.status_code = 503
+    assert queue_metrics.describe_request_error(requests.HTTPError(response=response), "http://rmq.example.test:15692") == (
+        "HTTP 503 from http://rmq.example.test:15692"
+    )

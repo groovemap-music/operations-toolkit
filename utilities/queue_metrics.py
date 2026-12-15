@@ -103,6 +103,20 @@ def redact_url_credentials(text: str, url: str) -> str:
     return text
 
 
+def describe_request_error(error: requests.RequestException, base_url: str) -> str:
+    """Describe a failed metrics request by status or error type, never by its text.
+
+    requests puts the full URL, credentials included, in its exception messages.
+    """
+    endpoint = display_endpoint(base_url)
+    if isinstance(error, requests.HTTPError):
+        status = error.response.status_code if error.response is not None else "unknown"
+        return f"HTTP {status} from {endpoint}"
+    if isinstance(error, requests.ConnectionError):
+        return f"could not connect to {endpoint} ({type(error).__name__})"
+    return f"request to {endpoint} failed ({type(error).__name__})"
+
+
 def parse_detailed_metrics(text: str) -> list[dict[str, Any]]:
     """Parse /metrics/detailed exposition text into one dict per queue, sorted by name.
 

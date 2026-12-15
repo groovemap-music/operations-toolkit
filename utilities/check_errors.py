@@ -4,13 +4,15 @@ import re
 import subprocess  # nosec B404
 import sys
 
-from utilities._transport import DockerUnavailableError, docker_compose_output
+from utilities._transport import DockerUnavailableError, ObservationError, command_failure, docker_compose_output
 
 
 def check_service_errors(service: str, time_window: int = 60) -> list[str]:
     """Check for errors in service logs within the specified time window (minutes).
 
-    Raises DockerUnavailableError when the Docker CLI cannot run.
+    Raises DockerUnavailableError when the Docker CLI cannot run, and ObservationError (with
+    the first line of Docker's stderr) when the logs cannot be read, so a failed read is never
+    counted as an error found in the logs.
     """
     try:
         logs = docker_compose_output(subprocess.run, "logs", service, f"--since={time_window}m")
@@ -33,31 +35,43 @@ def check_service_errors(service: str, time_window: int = 60) -> list[str]:
         return errors
 
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
-        return [f"Error getting logs: {e}"]
+        raise ObservationError(command_failure(e)) from e
 
 
 def main() -> None:
     try:
-        _run()
+        unreadable = _run()
     except DockerUnavailableError as e:
         print(f"Error: {e}", file=sys.stderr)
         sys.exit(1)
+    if unreadable:
+        print(f"Error: could not read logs for {len(unreadable)} of {len(SERVICES)} services: {', '.join(unreadable)}", file=sys.stderr)
+        sys.exit(1)
 
 
-def _run() -> None:
-    services = ["extractor-discogs", "extractor-musicbrainz", "graphinator", "tableinator", "brainzgraphinator", "brainztableinator"]
+SERVICES = ["extractor-discogs", "extractor-musicbrainz", "graphinator", "tableinator", "brainzgraphinator", "brainztableinator"]
+
+
+def _run() -> list[str]:
+    """Print the report and return the services whose logs could not be read."""
     time_window = int(sys.argv[1]) if len(sys.argv) > 1 else 60
 
     print(f"Checking for errors in the last {time_window} minutes...")
     print("=" * 80)
 
     total_errors = 0
+    unreadable: list[str] = []
 
-    for service in services:
+    for service in SERVICES:
         print(f"\n📋 {service.upper()}")
         print("-" * 40)
 
-        errors = check_service_errors(service, time_window)
+        try:
+            errors = check_service_errors(service, time_window)
+        except ObservationError as e:
+            unreadable.append(service)
+            print(f"  ✗ Could not read logs: {e}")
+            continue
 
         if errors:
             error_counts: dict[str, int] = {}
@@ -82,10 +96,15 @@ def _run() -> None:
             print("  ✅ No errors found")
 
     print("\n" + "=" * 80)
-    print(f"Total errors found: {total_errors}")
+    if unreadable:
+        print(f"Total errors found: {total_errors} (logs unreadable for {len(unreadable)} of {len(SERVICES)} services)")
+    else:
+        print(f"Total errors found: {total_errors}")
 
     if total_errors > 0:
         print("\n💡 Tip: Use 'docker compose logs <service> --tail=100 | grep -A5 -B5 ERROR' for context")
+
+    return unreadable
 
 
 if __name__ == "__main__":

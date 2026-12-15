@@ -23,10 +23,12 @@ groups lines matching error, exception, traceback, and processing-failure patter
   subprocess timeout.
 - Groups matching lines by error shape and prints a total count; it does not alter containers or
   logs.
-- A Docker timeout or command failure is counted and reported as an observation for that service;
-  observed errors do not change the command's exit status. If the `docker` binary is not
-  installed, the command prints `Error: Docker CLI not found on PATH` to stderr and exits with
-  status 1.
+- Error lines found in the logs are an observation and do not change the exit status.
+- A service whose logs cannot be read (no Compose project, a stopped service, a timeout) prints
+  `Could not read logs:` with the first line of Docker's stderr. It is not counted as a found
+  error, the remaining services are still read, and the command then names the unreadable
+  services on stderr and exits with status 1. If the `docker` binary is not installed, the
+  command prints `Error: Docker CLI not found on PATH` to stderr and exits with status 1.
 
 ```bash
 uv run --project "$toolkit" groovemap-check-errors 30
@@ -52,9 +54,10 @@ when none match.
 - A rate is `n/a` when a counter decreased between samples (broker restart or queue recreated).
 - Does not declare, bind, purge, acknowledge, or delete queues.
 - Reports connection, HTTP and other request failures (for example a `RABBITMQ_PROMETHEUS_URL`
-  with a wrong or missing scheme, or a bad port) with the endpoint scheme, host and port only,
-  never the URL's credentials. An unparseable URL is shown as `<unparseable URL>`. These
-  observations do not change the command's exit status.
+  with a wrong or missing scheme, or a bad port) on stderr with the endpoint scheme, host and
+  port only, never the URL's credentials, and exits with status 1. An unparseable URL is shown
+  as `<unparseable URL>`. `No consumer queues found!` is a successful read and exits 0, as does
+  a report whose consumer details are unavailable.
 
 ```bash
 uv run --project "$toolkit" groovemap-check-queues
@@ -90,9 +93,12 @@ delivery with `basic_nack`, and then reports required/optional field shape.
   consumer selects the Discogs entity vocabulary.
 - The selected queue is `groovemap-discogs-{consumer}-{entity}` for Discogs or
   `groovemap-musicbrainz-{consumer}-{entity}` for MusicBrainz under default prefixes.
-- Invalid/missing entity or consumer arguments exit `1`. Broker, empty-queue, and parsing
-  failures are reported as unavailable-message output after any obtained delivery has been
-  requeued.
+- Invalid/missing entity or consumer arguments exit `1`.
+- An empty queue prints `No message available in queue` and exits `0`.
+- A broker that cannot be reached, a refused login, a missing queue (`404 NOT_FOUND`), and a
+  body that is not a JSON object print `Error: could not peek at <queue>:` on stderr, followed
+  by the error type and its cause, and exit `1`. Any delivery obtained before the failure has
+  already been requeued. The RabbitMQ password is never printed.
 - The command prints message fields and up to 1,000 characters of the message. Treat output as
   operational data.
 - A peek can affect delivery ordering even though the message is requeued; do not use it when
@@ -145,9 +151,14 @@ counts, PostgreSQL table statistics, and recent service error lines.
   the ten largest PostgreSQL tables by row estimate.
 - The error section shows at most the last five lines per service that contain `ERROR` or
   `Failed`.
-- Timeouts, command errors, and unreachable endpoints are reported for that subsystem without
-  stopping the remaining checks. Without the Docker CLI, the Docker-backed sections print
-  `Docker unavailable: Docker CLI not found on PATH` while the RabbitMQ section still runs.
+- Timeouts, command errors, and unreachable endpoints are reported for that subsystem, with the
+  first line of the failing command's stderr (for example `No such container: groovemap-neo4j`
+  or psql's `role ... does not exist`), without stopping the remaining checks. Without the
+  Docker CLI, the Docker-backed sections print `Docker unavailable: Docker CLI not found on PATH`
+  while the RabbitMQ section still runs.
+- An empty result is reported as such (`No containers in the Compose project`,
+  `No queues declared yet`) and is not a failure. When any section could not be observed, the
+  command names those sections on stderr after the report and exits with status 1.
 - Output can reveal topology, object counts, and log excerpts and must be handled accordingly.
 
 ```bash

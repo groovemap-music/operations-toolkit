@@ -7,6 +7,7 @@ from typing import Any, cast
 
 import pika
 
+from utilities._transport import describe_error
 from utilities.catalog_contract import (
     AMQP_QUEUE_PREFIX_BRAINZGRAPHINATOR,
     AMQP_QUEUE_PREFIX_BRAINZTABLEINATOR,
@@ -46,24 +47,37 @@ def _peek_message_body(
             connection.close()
 
 
+class MessagePeekError(Exception):
+    """The queue could not be read, or its message could not be decoded; the text is the cause."""
+
+
 def get_message_from_queue(
     queue_name: str,
     host: str = "localhost",
     username: str | None = None,
     password: str | None = None,
 ) -> dict[str, Any] | None:
-    """Peek at a message from the queue without consuming it."""
+    """Peek at a message from the queue without consuming it.
+
+    Returns None only when the queue is empty. Raises MessagePeekError when the broker
+    cannot be reached, refuses the login or the queue, or the body is not a JSON object,
+    so a failure is never reported as an empty queue.
+    """
     username = username or os.environ.get("RABBITMQ_USERNAME", "groovemap")
     password = password or get_secret("RABBITMQ_PASSWORD", "")
     try:
         body = _peek_message_body(queue_name, host, username, password)
-        if body is None:
-            return None
-        message: dict[str, Any] = json.loads(body)
-        return message
     except Exception as e:
-        print(f"Error: {e}")
+        raise MessagePeekError(describe_error(e, redact=[password])) from e
+    if body is None:
         return None
+    try:
+        message = json.loads(body)
+    except ValueError as e:  # JSONDecodeError and UnicodeDecodeError
+        raise MessagePeekError(f"message body is not JSON ({describe_error(e)})") from e
+    if not isinstance(message, dict):
+        raise MessagePeekError(f"message body is a JSON {type(message).__name__}, not an object")
+    return message
 
 
 # Field specs are keyed on (source, message_type) because the type names
@@ -263,7 +277,11 @@ def main() -> None:
 
     print(f"🔍 Debugging Queue: {queue_name}")
 
-    message = get_message_from_queue(queue_name)
+    try:
+        message = get_message_from_queue(queue_name)
+    except MessagePeekError as e:
+        print(f"Error: could not peek at {queue_name}: {e}", file=sys.stderr)
+        sys.exit(1)
     analyze_message(message, queue_type, source)
 
 
