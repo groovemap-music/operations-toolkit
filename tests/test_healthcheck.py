@@ -130,8 +130,8 @@ def test_main_no_args_exits_1(monkeypatch: pytest.MonkeyPatch, capsys: pytest.Ca
     monkeypatch.setattr(healthcheck.sys, "argv", ["healthcheck.py"])
     with pytest.raises(SystemExit) as exc:
         healthcheck.main()
-    assert exc.value.code == 1
-    assert "Usage:" in capsys.readouterr().out
+    assert exc.value.code == 2
+    assert "usage: groovemap-healthcheck" in capsys.readouterr().err
 
 
 def test_main_process_running_exits_0(monkeypatch: pytest.MonkeyPatch) -> None:

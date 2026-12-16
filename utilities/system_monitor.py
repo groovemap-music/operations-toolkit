@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 import requests
 
 from utilities import queue_metrics
+from utilities._cli import build_parser
 from utilities._transport import DockerUnavailableError, ObservationError, command_failure, docker_compose_output, docker_run
 from utilities.catalog_contract import DISCOGS_EXCHANGE_PREFIX, MUSICBRAINZ_EXCHANGE_PREFIX
 from utilities.secrets import get_secret
@@ -322,6 +323,9 @@ def _unavailable(heading: str, problem: str | None) -> str:
 
 def main() -> None:
     """Run the system monitor CLI; exit 1 when any section could not be observed."""
+    build_parser(
+        "groovemap-system-monitor", "Report host, container, queue and log health; exits 1 when any section cannot be observed."
+    ).parse_args()
     sys.exit(monitor_system())
 
 

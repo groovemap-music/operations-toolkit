@@ -7,6 +7,7 @@ import time
 import requests
 
 from utilities import queue_metrics
+from utilities._cli import build_parser
 from utilities._transport import describe_error
 
 
@@ -102,6 +103,7 @@ def check_rabbitmq_queues() -> int:
 
 def main() -> None:
     """Run the queue check CLI; exit 1 when the endpoint could not be read."""
+    build_parser("groovemap-check-queues", "Report the status of every consumer queue; exits 1 when the broker cannot be read.").parse_args()
     sys.exit(check_rabbitmq_queues())
 
 

@@ -5,6 +5,8 @@ import sys
 
 import psutil
 
+from utilities._cli import build_parser
+
 
 def _excluded_pids() -> set[int]:
     """PIDs that must never count as a match: this process and every ancestor.
@@ -41,11 +43,9 @@ def check_process(process_name: str) -> bool:
 
 
 def main() -> None:
-    if len(sys.argv) < 2:
-        print("Usage: healthcheck.py <process_name>")
-        sys.exit(1)
-
-    process_name = sys.argv[1]
+    parser = build_parser("groovemap-healthcheck", "Exit 0 when a process whose command line contains PROCESS_NAME is running, else 1.")
+    parser.add_argument("process_name", help="text to look for in running processes' command lines")
+    process_name = parser.parse_args().process_name
 
     if check_process(process_name):
         sys.exit(0)
