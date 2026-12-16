@@ -65,7 +65,10 @@ def get_message_from_queue(
     so a failure is never reported as an empty queue.
     """
     username = username or os.environ.get("RABBITMQ_USERNAME", "groovemap")
-    password = password or get_secret("RABBITMQ_PASSWORD", "")
+    try:
+        password = password or get_secret("RABBITMQ_PASSWORD", "")
+    except ValueError as e:  # an unreadable RABBITMQ_PASSWORD_FILE
+        raise MessagePeekError(str(e)) from e
     try:
         body = _peek_message_body(queue_name, host, username, password)
     except Exception as e:

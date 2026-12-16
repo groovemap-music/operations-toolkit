@@ -464,3 +464,24 @@ def test_monitor_system_masks_credentials_in_recent_error_excerpts(capsys) -> No
     out = capsys.readouterr().out
     assert "FAKE-log-pw" not in out
     assert "bolt://neo4j:***@db:7687" in out
+
+
+def test_check_neo4j_status_unreadable_password_file_is_an_observation_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("NEO4J_PASSWORD", raising=False)
+    monkeypatch.setenv("NEO4J_PASSWORD_FILE", "/run/secrets/example-neo4j-password")
+    with pytest.raises(ObservationError, match="Cannot read secret file for NEO4J_PASSWORD"):
+        system_monitor.check_neo4j_status()
+
+
+def test_monitor_system_carries_on_past_an_unreadable_password_file(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setenv("NEO4J_PASSWORD_FILE", "/run/secrets/example-neo4j-password")
+    with (
+        patch.object(system_monitor, "get_docker_stats", return_value=[]),
+        patch.object(system_monitor, "get_queue_stats", return_value=[]),
+        patch.object(system_monitor, "check_postgres_status", return_value="pg ok"),
+        patch.object(system_monitor, "get_service_logs", return_value=""),
+    ):
+        assert system_monitor.monitor_system() == 1
+    out = capsys.readouterr().out
+    assert "Cannot read secret file for NEO4J_PASSWORD" in out
+    assert "pg ok" in out
