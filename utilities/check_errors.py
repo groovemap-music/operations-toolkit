@@ -8,6 +8,16 @@ from utilities._cli import build_parser, positive_int
 from utilities._transport import DockerUnavailableError, ObservationError, command_failure, docker_compose_output
 
 
+_COMPOSE_PREFIX = re.compile(r"^[\w.-]+\s*\|\s*")
+_TIMESTAMP = re.compile(r"^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?:Z|[+-]\d{2}:?\d{2})?\s*(?:-\s*)?")
+
+
+def strip_log_prefix(line: str) -> str:
+    """Drop the Compose service prefix and the leading timestamp so identical messages group together."""
+    line = _COMPOSE_PREFIX.sub("", line.strip(), count=1)
+    return _TIMESTAMP.sub("", line, count=1).strip()
+
+
 def check_service_errors(service: str, time_window: int = 60) -> list[str]:
     """Check for errors in service logs within the specified time window (minutes).
 
@@ -20,17 +30,16 @@ def check_service_errors(service: str, time_window: int = 60) -> list[str]:
         errors = []
 
         error_patterns = [
-            r"ERROR.*Failed to process.*message.*'id'",
-            r"Failed to process.*",
-            r"Exception.*",
-            r"Traceback.*",
-            r"ERROR.*",
+            r"\bERROR\b",
+            r"Failed to process",
+            r"Exception",
+            r"Traceback",
         ]
 
         for line in logs.split("\n"):
             for pattern in error_patterns:
-                if re.search(pattern, line, re.IGNORECASE):
-                    errors.append(line.strip())
+                if re.search(pattern, line):
+                    errors.append(strip_log_prefix(line))
                     break
 
         return errors
@@ -82,7 +91,7 @@ def _run() -> list[str]:
                 if "Failed to process" in error and "'id'" in error:
                     key = "Failed to process message: 'id'"
                 elif "ERROR" in error:
-                    match = re.search(r"ERROR.*?-\s*(.*?)$", error)
+                    match = re.search(r"\bERROR\b\s*-?\s*(.*?)$", error)
                     if match:
                         key = match.group(1)[:50] + "..." if len(match.group(1)) > 50 else match.group(1)
                     else:
