@@ -93,7 +93,7 @@ bump:
     uv run python scripts/bump_keeping_release_notes.py
     uv lock
 
-release-dry-run: check
+release-dry-run: check (hygiene "--history")
     bash scripts/release-dry-run.sh
 
 # Create private backup and sanitized mirror evidence only; never change a remote.
