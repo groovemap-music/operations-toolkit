@@ -136,22 +136,92 @@ def test_get_message_names_the_broker_failure(error: Exception, expected: str) -
     assert str(raised.value).startswith(expected)
 
 
-@pytest.mark.filterwarnings("ignore:BlockingConnection is deprecated:DeprecationWarning")
-def test_get_message_names_a_real_refused_connection(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Real pika against a closed loopback port: the evidence's "broker port closed" case."""
+def _closed_port() -> int:
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
-    real_parameters = pika.ConnectionParameters
+        port: int = probe.getsockname()[1]
+    return port
 
-    def closed_port(**kwargs: object) -> pika.ConnectionParameters:
-        return real_parameters(port=port, connection_attempts=1, **kwargs)
 
-    monkeypatch.setattr(debug_message.pika, "ConnectionParameters", closed_port)
+@pytest.mark.filterwarnings("ignore:BlockingConnection is deprecated:DeprecationWarning")
+def test_get_message_names_a_real_refused_connection() -> None:
+    """Real pika against a closed loopback port: the evidence's "broker port closed" case."""
+    port = _closed_port()
     with pytest.raises(debug_message.MessagePeekError) as raised:
-        debug_message.get_message_from_queue("q", host="127.0.0.1", username="u", password=_FAKE_PASSWORD)
+        debug_message.get_message_from_queue("q", host="127.0.0.1", username="u", password=_FAKE_PASSWORD, port=port)
     assert str(raised.value).startswith("AMQPConnectionError: AMQPConnectorSocketConnectError: ConnectionRefusedError(")
     assert f"port={port}" in str(raised.value)
+
+
+@pytest.mark.filterwarnings("ignore:BlockingConnection is deprecated:DeprecationWarning")
+def test_main_connects_to_the_configured_broker_not_localhost_5672(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    """The evidence: the CLI could not leave localhost:5672. Real pika now dials RABBITMQ_HOST:RABBITMQ_PORT."""
+    port = _closed_port()
+    monkeypatch.setenv("RABBITMQ_HOST", "127.0.0.1")
+    monkeypatch.setenv("RABBITMQ_PORT", str(port))
+    monkeypatch.setenv("RABBITMQ_PASSWORD", _FAKE_PASSWORD)
+    monkeypatch.setattr(debug_message.sys, "argv", ["debug_message.py", "releases"])
+    with pytest.raises(SystemExit) as exc:
+        debug_message.main()
+    assert exc.value.code == 1
+    captured = capsys.readouterr()
+    assert f"Broker: 127.0.0.1:{port}, vhost '/'" in captured.out
+    assert f"host='127.0.0.1', port={port}" in captured.err
+    assert "5672" not in captured.err
+
+
+def _connection_parameters(connect: MagicMock) -> pika.ConnectionParameters:
+    parameters: pika.ConnectionParameters = connect.call_args.args[0]
+    return parameters
+
+
+def test_get_message_defaults_to_localhost_5672_and_the_default_vhost() -> None:
+    with patch.object(debug_message.pika, "BlockingConnection", return_value=_fake_connection(None)) as connect:
+        debug_message.get_message_from_queue("q", username="u", password="p")  # noqa: S106
+    parameters = _connection_parameters(connect)
+    assert (parameters.host, parameters.port, parameters.virtual_host) == ("localhost", 5672, "/")
+
+
+def test_get_message_reads_the_broker_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RABBITMQ_HOST", "rabbitmq.example.test")
+    monkeypatch.setenv("RABBITMQ_PORT", "5673")
+    monkeypatch.setenv("RABBITMQ_VHOST", "groovemap")
+    with patch.object(debug_message.pika, "BlockingConnection", return_value=_fake_connection(None)) as connect:
+        debug_message.get_message_from_queue("q", username="u", password="p")  # noqa: S106
+    parameters = _connection_parameters(connect)
+    assert (parameters.host, parameters.port, parameters.virtual_host) == ("rabbitmq.example.test", 5673, "groovemap")
+
+
+def test_get_message_arguments_override_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RABBITMQ_HOST", "rabbitmq.example.test")
+    monkeypatch.setenv("RABBITMQ_PORT", "5673")
+    monkeypatch.setenv("RABBITMQ_VHOST", "groovemap")
+    with patch.object(debug_message.pika, "BlockingConnection", return_value=_fake_connection(None)) as connect:
+        debug_message.get_message_from_queue("q", host="other.example.test", username="u", password="p", virtual_host="staging")  # noqa: S106
+    parameters = _connection_parameters(connect)
+    assert (parameters.host, parameters.port, parameters.virtual_host) == ("other.example.test", 5673, "staging")
+
+
+def test_get_message_reports_an_unusable_port_without_connecting(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RABBITMQ_PORT", "amqp")
+    with (
+        patch.object(debug_message.pika, "BlockingConnection") as connect,
+        pytest.raises(debug_message.MessagePeekError, match=r"^RABBITMQ_PORT must be a port number from 1 to 65535, not 'amqp'$"),
+    ):
+        debug_message.get_message_from_queue("q", username="u", password="p")  # noqa: S106
+    connect.assert_not_called()
+
+
+def test_main_exits_one_line_on_an_unusable_port(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setenv("RABBITMQ_PORT", "70000")
+    monkeypatch.setattr(debug_message.sys, "argv", ["debug_message.py", "releases"])
+    with patch.object(debug_message.pika, "BlockingConnection") as connect, pytest.raises(SystemExit) as exc:
+        debug_message.main()
+    assert exc.value.code == 1
+    connect.assert_not_called()
+    captured = capsys.readouterr()
+    assert captured.err == "Error: RABBITMQ_PORT must be a port number from 1 to 65535, not '70000'\n"
+    assert "Debugging Queue" not in captured.out
 
 
 def test_get_message_failure_never_contains_the_password() -> None:

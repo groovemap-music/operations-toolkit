@@ -8,6 +8,7 @@ and the split extractor service names used when scanning logs.
 from __future__ import annotations
 
 import subprocess
+from contextlib import contextmanager
 from typing import TYPE_CHECKING
 from unittest.mock import MagicMock, patch
 
@@ -19,7 +20,7 @@ from utilities._transport import ObservationError
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
 
 # Fake credentials and stderr as Docker, cypher-shell and psql print them.
@@ -134,7 +135,7 @@ def test_check_neo4j_status_success() -> None:
 
 def test_cypher_shell_runs_in_read_access_mode() -> None:
     with patch.object(system_monitor.subprocess, "run", return_value=_completed("x")) as run:
-        system_monitor._cypher_shell("CALL db.labels() YIELD label RETURN label", {})
+        system_monitor._cypher_shell("groovemap-neo4j", "CALL db.labels() YIELD label RETURN label", {})
     argv = run.call_args.args[0]
     assert argv[argv.index("--access-mode") + 1] == "read"
     assert argv.index("--access-mode") < argv.index("--format")
@@ -485,3 +486,93 @@ def test_monitor_system_carries_on_past_an_unreadable_password_file(monkeypatch:
     out = capsys.readouterr().out
     assert "Cannot read secret file for NEO4J_PASSWORD" in out
     assert "pg ok" in out
+
+
+# --------------------------------------------------------------------------- #
+# Deployment names come from the environment, not from the reference deployment
+# --------------------------------------------------------------------------- #
+def _exec_target(argv: list[str]) -> str:
+    """The container a ``docker exec [-e NAME]... <container> ...`` invocation targets."""
+    assert argv[:2] == ["docker", "exec"]
+    rest = argv[2:]
+    while rest[0] == "-e":
+        rest = rest[2:]
+    return rest[0]
+
+
+def test_check_neo4j_status_uses_neo4j_container(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The evidence: Neo4j was only found in a container named exactly groovemap-neo4j."""
+    monkeypatch.setenv("NEO4J_CONTAINER", "deployment-neo4j-1")
+    labels = _completed('label\n"Release"\n')
+    counts = _completed('label, count\n"Release", 5\n')
+    with patch.object(system_monitor.subprocess, "run", side_effect=[labels, counts]) as run:
+        system_monitor.check_neo4j_status()
+    assert [_exec_target(call.args[0]) for call in run.call_args_list] == ["deployment-neo4j-1", "deployment-neo4j-1"]
+
+
+def test_check_postgres_status_uses_postgres_container(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The evidence: the Postgres section only worked once a container was named groovemap-postgres."""
+    monkeypatch.setenv("POSTGRES_CONTAINER", "deployment-postgres-1")
+    with patch.object(system_monitor.subprocess, "run", return_value=_completed("relname | size")) as run:
+        assert system_monitor.check_postgres_status() == "relname | size"
+    assert _exec_target(run.call_args.args[0]) == "deployment-postgres-1"
+
+
+def test_database_containers_default_to_the_reference_deployment() -> None:
+    with patch.object(system_monitor.subprocess, "run", return_value=_completed("label\n")) as run:
+        system_monitor.check_neo4j_status()
+        system_monitor.check_postgres_status()
+    assert [_exec_target(call.args[0]) for call in run.call_args_list] == ["groovemap-neo4j", "groovemap-postgres"]
+
+
+@pytest.mark.parametrize(("variable", "check"), [("NEO4J_CONTAINER", "check_neo4j_status"), ("POSTGRES_CONTAINER", "check_postgres_status")])
+def test_an_invalid_container_name_is_that_sections_failure(variable: str, check: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(variable, "--privileged")
+    with (
+        patch.object(system_monitor.subprocess, "run") as run,
+        pytest.raises(ObservationError, match=rf"^{variable} has an invalid Docker name '--privileged'$"),
+    ):
+        getattr(system_monitor, check)()
+    run.assert_not_called()
+
+
+@contextmanager
+def _healthy_sections() -> Iterator[None]:
+    """Every section but the service logs observes successfully."""
+    with (
+        patch.object(system_monitor, "get_docker_stats", return_value=[]),
+        patch.object(system_monitor, "get_queue_stats", return_value=[]),
+        patch.object(system_monitor, "check_neo4j_status", return_value="neo4j ok"),
+        patch.object(system_monitor, "check_postgres_status", return_value="pg ok"),
+    ):
+        yield
+
+
+def test_monitor_system_reads_the_logs_of_groovemap_services(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    """The evidence: the six service names were a literal list."""
+    monkeypatch.setenv("GROOVEMAP_SERVICES", "ingest-discogs, graph-writer")
+    with (
+        _healthy_sections(),
+        patch.object(system_monitor.subprocess, "run", side_effect=subprocess.CalledProcessError(1, ["docker"], stderr=_NO_PROJECT)) as run,
+    ):
+        assert system_monitor.monitor_system() == 1
+
+    assert [call.args[0][:4] for call in run.call_args_list] == [
+        ["docker", "compose", "logs", "ingest-discogs"],
+        ["docker", "compose", "logs", "graph-writer"],
+    ]
+    captured = capsys.readouterr()
+    assert "ingest-discogs: could not read logs" in captured.out
+    assert captured.err == "Error: could not observe logs of 2 of 2 services\n"
+
+
+def test_monitor_system_reports_an_invalid_service_list_as_unobserved(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setenv("GROOVEMAP_SERVICES", "graphinator,--since=999m")
+    with _healthy_sections(), patch.object(system_monitor, "get_service_logs") as logs:
+        assert system_monitor.monitor_system() == 1
+
+    logs.assert_not_called()
+    captured = capsys.readouterr()
+    assert "Unable to read service logs: GROOVEMAP_SERVICES has an invalid Docker name '--since=999m'" in captured.out
+    assert "No recent errors found" not in captured.out
+    assert captured.err == "Error: could not observe service logs\n"
