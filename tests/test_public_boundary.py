@@ -1,5 +1,9 @@
 """Regression tests for the public toolkit documentation boundary."""
+# ruff: noqa: S603, S607
 
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -62,4 +66,27 @@ def test_release_gate_scans_full_history_and_allowlist_is_reviewed() -> None:
         line.strip() for line in (root / ".publication-hygiene-allowlist").read_text().splitlines() if line.strip() and not line.startswith("#")
     ]
     assert entries == ["docs/extraction.md"]
-    assert "/Users/" not in (root / "docs/extraction.md").read_text()
+
+
+def test_allowlisted_extraction_doc_still_passes_hygiene_rules(tmp_path: Path) -> None:
+    """Run the pinned publication-hygiene rules over the file's current text, with no allowlist."""
+    root = Path(__file__).resolve().parents[1]
+    common = subprocess.run(
+        ["git", "-C", str(root), "rev-parse", "--path-format=absolute", "--git-common-dir"], capture_output=True, text=True, check=True
+    ).stdout.strip()
+    scripts = sorted((Path(common) / "publication-hygiene").glob("*.py"))
+    if not scripts:
+        pytest.skip("publication-hygiene script not fetched; run: just hygiene --fetch")
+    repo = tmp_path / "repo"
+    (repo / "docs").mkdir(parents=True)
+    shutil.copy(root / "docs/extraction.md", repo / "docs/extraction.md")
+    subprocess.run(["git", "init", "--quiet", str(repo)], check=True)
+    subprocess.run(["git", "-C", str(repo), "add", "docs/extraction.md"], check=True)
+    empty = tmp_path / "empty-allowlist"
+    empty.write_text("")
+
+    result = subprocess.run(
+        [sys.executable, "-I", "-B", str(scripts[-1]), "--repo", str(repo), "--allowlist", str(empty)], capture_output=True, text=True
+    )
+
+    assert result.returncode == 0, result.stderr
