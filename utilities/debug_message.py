@@ -8,6 +8,7 @@ from typing import Any, cast
 import pika
 
 from utilities._cli import build_parser
+from utilities._deployment import AmqpEndpoint, ConfigurationError, amqp_endpoint
 from utilities._transport import describe_error
 from utilities.catalog_contract import (
     AMQP_QUEUE_PREFIX_BRAINZGRAPHINATOR,
@@ -20,7 +21,7 @@ from utilities.secrets import get_secret
 
 def _peek_message_body(
     queue_name: str,
-    host: str,
+    endpoint: AmqpEndpoint,
     username: str,
     password: str,
 ) -> bytes | None:
@@ -29,7 +30,14 @@ def _peek_message_body(
     try:
         credentials = pika.PlainCredentials(username, password)
         connection = pika.BlockingConnection(
-            pika.ConnectionParameters(host=host, credentials=credentials, socket_timeout=10, blocked_connection_timeout=30)
+            pika.ConnectionParameters(
+                host=endpoint.host,
+                port=endpoint.port,
+                virtual_host=endpoint.virtual_host,
+                credentials=credentials,
+                socket_timeout=10,
+                blocked_connection_timeout=30,
+            )
         )
         channel = connection.channel()
 
@@ -52,25 +60,44 @@ class MessagePeekError(Exception):
     """The queue could not be read, or its message could not be decoded; the text is the cause."""
 
 
+def broker_endpoint(host: str | None = None, port: int | None = None, virtual_host: str | None = None) -> AmqpEndpoint:
+    """Return the AMQP endpoint to peek through: each argument given, else ``RABBITMQ_HOST``/``PORT``/``VHOST``.
+
+    Raises MessagePeekError when a variable that is needed holds an unusable value.
+    """
+    if host is None or port is None or virtual_host is None:
+        try:
+            configured = amqp_endpoint()
+        except ConfigurationError as e:
+            raise MessagePeekError(str(e)) from e
+        return AmqpEndpoint(host or configured.host, port or configured.port, virtual_host or configured.virtual_host)
+    return AmqpEndpoint(host, port, virtual_host)
+
+
 def get_message_from_queue(
     queue_name: str,
-    host: str = "localhost",
+    host: str | None = None,
     username: str | None = None,
     password: str | None = None,
+    port: int | None = None,
+    virtual_host: str | None = None,
 ) -> dict[str, Any] | None:
     """Peek at a message from the queue without consuming it.
 
+    The broker is ``host``/``port``/``virtual_host`` where given, and otherwise
+    ``RABBITMQ_HOST``/``RABBITMQ_PORT``/``RABBITMQ_VHOST`` (default ``localhost:5672``, vhost ``/``).
     Returns None only when the queue is empty. Raises MessagePeekError when the broker
     cannot be reached, refuses the login or the queue, or the body is not a JSON object,
     so a failure is never reported as an empty queue.
     """
+    endpoint = broker_endpoint(host, port, virtual_host)
     username = username or os.environ.get("RABBITMQ_USERNAME", "groovemap")
     try:
         password = password or get_secret("RABBITMQ_PASSWORD", "")
     except ValueError as e:  # an unreadable RABBITMQ_PASSWORD_FILE
         raise MessagePeekError(str(e)) from e
     try:
-        body = _peek_message_body(queue_name, host, username, password)
+        body = _peek_message_body(queue_name, endpoint, username, password)
     except Exception as e:
         raise MessagePeekError(describe_error(e, redact=[password])) from e
     if body is None:
@@ -272,10 +299,17 @@ def main() -> None:
 
     queue_name = f"{_CONSUMER_PREFIXES[consumer]}-{queue_type}"
 
+    try:
+        endpoint = broker_endpoint()
+    except MessagePeekError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        sys.exit(1)
+
     print(f"🔍 Debugging Queue: {queue_name}")
+    print(f"Broker: {endpoint}")
 
     try:
-        message = get_message_from_queue(queue_name)
+        message = get_message_from_queue(queue_name, endpoint.host, port=endpoint.port, virtual_host=endpoint.virtual_host)
     except MessagePeekError as e:
         print(f"Error: could not peek at {queue_name}: {e}", file=sys.stderr)
         sys.exit(1)

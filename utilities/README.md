@@ -13,14 +13,16 @@ checkout's environment while Docker Compose reads the project in the current dir
 
 ## `groovemap-check-errors [minutes]`
 
-Reads recent Docker Compose logs for the six catalog pipeline compatibility service IDs and
-groups lines matching error, exception, traceback, and processing-failure patterns.
+Reads recent Docker Compose logs for the catalog pipeline services and groups lines matching
+error, exception, traceback, and processing-failure patterns.
 
 - `minutes` is an integer, optional, and defaults to `60`.
 - Requires the Docker CLI and access to the target Compose project.
-- Reads `extractor-discogs`, `extractor-musicbrainz`, `graphinator`, `tableinator`,
-  `brainzgraphinator`, and `brainztableinator` through `docker compose logs` with a 60-second
-  subprocess timeout.
+- Reads the services named in `GROOVEMAP_SERVICES` (default `extractor-discogs`,
+  `extractor-musicbrainz`, `graphinator`, `tableinator`, `brainzgraphinator`, and
+  `brainztableinator`) through `docker compose logs` with a 60-second subprocess timeout. A
+  `GROOVEMAP_SERVICES` value that is not a list of valid service names is reported on stderr
+  before any log is read, with exit status 1.
 - Groups matching lines by error shape and prints a total count; it does not alter containers or
   logs.
 - Error lines found in the logs are an observation and do not change the exit status.
@@ -95,6 +97,9 @@ delivery with `basic_nack`, and then reports required/optional field shape.
   `groovemap-musicbrainz-{consumer}-{entity}` for MusicBrainz under default prefixes.
 - Invalid/missing entity or consumer arguments exit `1`.
 - An empty queue prints `No message available in queue` and exits `0`.
+- Connects to `RABBITMQ_HOST`:`RABBITMQ_PORT` in `RABBITMQ_VHOST` (default `localhost:5672`,
+  vhost `/`) and prints that endpoint as `Broker:` before peeking. An invalid `RABBITMQ_PORT` is
+  reported on stderr without connecting, with exit status 1.
 - A broker that cannot be reached, a refused login, a missing queue (`404 NOT_FOUND`), and a
   body that is not a JSON object print `Error: could not peek at <queue>:` on stderr, followed
   by the error type and its cause, and exit `1`. Any delivery obtained before the failure has
@@ -145,8 +150,10 @@ counts, PostgreSQL table statistics, and recent service error lines.
 - Requires the Docker CLI, and the deployment-provided database command-line clients
   (`cypher-shell` and `psql`) inside their containers.
 - Reads the active Compose project, the RabbitMQ Prometheus endpoint (`RABBITMQ_PROMETHEUS_URL`),
-  fixed database containers `groovemap-neo4j` and `groovemap-postgres`, and the last 50 log
-  lines of the same six compatibility services as `groovemap-check-errors`.
+  database containers `NEO4J_CONTAINER` and `POSTGRES_CONTAINER` (default `groovemap-neo4j` and
+  `groovemap-postgres`), and the last 50 log lines of the same `GROOVEMAP_SERVICES` as
+  `groovemap-check-errors`. An invalid container name or service list is reported as that
+  section's failure.
 - Database queries are read-only statistics queries: the ten most common Neo4j node labels and
   the ten largest PostgreSQL tables by row estimate.
 - The error section shows at most the last five lines per service that contain `ERROR` or

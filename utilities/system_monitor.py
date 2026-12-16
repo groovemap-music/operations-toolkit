@@ -11,6 +11,7 @@ import requests
 
 from utilities import queue_metrics
 from utilities._cli import build_parser
+from utilities._deployment import ConfigurationError, log_services, neo4j_container, postgres_container
 from utilities._transport import DockerUnavailableError, ObservationError, command_failure, docker_compose_output, docker_run
 from utilities.catalog_contract import DISCOGS_EXCHANGE_PREFIX, MUSICBRAINZ_EXCHANGE_PREFIX
 from utilities.secrets import get_secret, redact_secrets
@@ -55,7 +56,7 @@ def get_service_logs(service: str, lines: int = 20) -> str:
         raise ObservationError(command_failure(e)) from e
 
 
-def _cypher_shell(query: str, env: dict[str, str]) -> str:
+def _cypher_shell(container: str, query: str, env: dict[str, str]) -> str:
     """Run one bounded cypher-shell statement in the Neo4j container and return stdout."""
     result = docker_run(
         subprocess.run,
@@ -65,7 +66,7 @@ def _cypher_shell(query: str, env: dict[str, str]) -> str:
             "NEO4J_USERNAME",
             "-e",
             "NEO4J_PASSWORD",
-            "groovemap-neo4j",
+            container,
             "cypher-shell",
             "--access-mode",
             "read",
@@ -157,6 +158,7 @@ def build_node_count_query(labels: list[str]) -> str:
 
 def check_neo4j_status() -> str:
     """Check Neo4j database status with count-store reads, never a full node scan."""
+    container = _configured(neo4j_container)
     neo4j_username = os.environ.get("NEO4J_USERNAME", "neo4j")
     try:
         neo4j_password = get_secret("NEO4J_PASSWORD", "")
@@ -166,22 +168,23 @@ def check_neo4j_status() -> str:
     env["NEO4J_USERNAME"] = neo4j_username
     env["NEO4J_PASSWORD"] = neo4j_password
     try:
-        labels = _parse_labels(_cypher_shell(_labels_query(), env))
+        labels = _parse_labels(_cypher_shell(container, _labels_query(), env))
         if not labels:
             return "label, count\n"
-        return _cypher_shell(build_node_count_query(labels), env)
+        return _cypher_shell(container, build_node_count_query(labels), env)
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
         raise ObservationError(command_failure(e, redact=[neo4j_password])) from e
 
 
 def check_postgres_status() -> str:
     """Check PostgreSQL database status."""
+    container = _configured(postgres_container)
     try:
         result = docker_run(
             subprocess.run,
             [
                 "exec",
-                "groovemap-postgres",
+                container,
                 "psql",
                 "-U",
                 os.environ.get("POSTGRES_USERNAME", "groovemap"),
@@ -202,6 +205,14 @@ def check_postgres_status() -> str:
         raise ObservationError(command_failure(e)) from e
 
 
+def _configured(setting: Callable[[], str]) -> str:
+    """Read one deployment setting, reporting an unusable value as this section's failure."""
+    try:
+        return setting()
+    except ConfigurationError as e:
+        raise ObservationError(str(e)) from e
+
+
 def _observe[T](collect: Callable[[], T]) -> tuple[T | None, str | None]:
     """Run one collector and return (result, None), or (None, the line explaining the failure)."""
     try:
@@ -210,9 +221,6 @@ def _observe[T](collect: Callable[[], T]) -> tuple[T | None, str | None]:
         return None, f"Docker unavailable: {e}"
     except ObservationError as e:
         return None, str(e)
-
-
-SERVICES = ["extractor-discogs", "extractor-musicbrainz", "graphinator", "tableinator", "brainzgraphinator", "brainztableinator"]
 
 
 def monitor_system() -> int:
@@ -286,12 +294,18 @@ def monitor_system() -> int:
     print("-" * 40)
     error_found = False
     unreadable: list[str] = []
-    for service in SERVICES:
+    try:
+        services = log_services()
+    except ConfigurationError as e:
+        print(f"  Unable to read service logs: {e}")
+        services = []
+        unobserved.append("service logs")
+    for service in services:
         try:
             logs = get_service_logs(service, 50)
         except DockerUnavailableError as e:
             print(f"  Docker unavailable: {e}")
-            unreadable = SERVICES
+            unreadable = services
             break
         except ObservationError as e:
             unreadable.append(service)
@@ -305,8 +319,8 @@ def monitor_system() -> int:
                 print(f"    {error[:100]}...")
 
     if unreadable:
-        unobserved.append(f"logs of {len(unreadable)} of {len(SERVICES)} services")
-    elif not error_found:
+        unobserved.append(f"logs of {len(unreadable)} of {len(services)} services")
+    elif services and not error_found:
         print("  No recent errors found in service logs")
 
     print("\n" + "=" * 80)

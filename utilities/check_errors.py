@@ -5,6 +5,7 @@ import subprocess  # nosec B404
 import sys
 
 from utilities._cli import build_parser, positive_int
+from utilities._deployment import ConfigurationError, log_services
 from utilities._transport import DockerUnavailableError, ObservationError, command_failure, docker_compose_output
 from utilities.secrets import redact_secrets
 
@@ -50,32 +51,29 @@ def check_service_errors(service: str, time_window: int = 60) -> list[str]:
 
 
 def main() -> None:
+    parser = build_parser("groovemap-check-errors", "Scan the consumer and extractor service logs for errors (services: GROOVEMAP_SERVICES).")
+    parser.add_argument("minutes", nargs="?", type=positive_int, default=60, help="time window in minutes (default: 60)")
+    time_window = parser.parse_args().minutes
     try:
-        unreadable = _run()
-    except DockerUnavailableError as e:
+        services = log_services()
+        unreadable = _run(services, time_window)
+    except (ConfigurationError, DockerUnavailableError) as e:
         print(f"Error: {e}", file=sys.stderr)
         sys.exit(1)
     if unreadable:
-        print(f"Error: could not read logs for {len(unreadable)} of {len(SERVICES)} services: {', '.join(unreadable)}", file=sys.stderr)
+        print(f"Error: could not read logs for {len(unreadable)} of {len(services)} services: {', '.join(unreadable)}", file=sys.stderr)
         sys.exit(1)
 
 
-SERVICES = ["extractor-discogs", "extractor-musicbrainz", "graphinator", "tableinator", "brainzgraphinator", "brainztableinator"]
-
-
-def _run() -> list[str]:
+def _run(services: list[str], time_window: int) -> list[str]:
     """Print the report and return the services whose logs could not be read."""
-    parser = build_parser("groovemap-check-errors", "Scan the consumer and extractor service logs for errors.")
-    parser.add_argument("minutes", nargs="?", type=positive_int, default=60, help="time window in minutes (default: 60)")
-    time_window = parser.parse_args().minutes
-
     print(f"Checking for errors in the last {time_window} minutes...")
     print("=" * 80)
 
     total_errors = 0
     unreadable: list[str] = []
 
-    for service in SERVICES:
+    for service in services:
         print(f"\n📋 {service.upper()}")
         print("-" * 40)
 
@@ -110,7 +108,7 @@ def _run() -> list[str]:
 
     print("\n" + "=" * 80)
     if unreadable:
-        print(f"Total errors found: {total_errors} (logs unreadable for {len(unreadable)} of {len(SERVICES)} services)")
+        print(f"Total errors found: {total_errors} (logs unreadable for {len(unreadable)} of {len(services)} services)")
     else:
         print(f"Total errors found: {total_errors}")
 
