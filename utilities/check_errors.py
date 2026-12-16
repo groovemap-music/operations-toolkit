@@ -4,6 +4,7 @@ import re
 import subprocess  # nosec B404
 import sys
 
+from utilities._cli import build_parser, positive_int
 from utilities._transport import DockerUnavailableError, ObservationError, command_failure, docker_compose_output
 
 
@@ -54,7 +55,9 @@ SERVICES = ["extractor-discogs", "extractor-musicbrainz", "graphinator", "tablei
 
 def _run() -> list[str]:
     """Print the report and return the services whose logs could not be read."""
-    time_window = int(sys.argv[1]) if len(sys.argv) > 1 else 60
+    parser = build_parser("groovemap-check-errors", "Scan the consumer and extractor service logs for errors.")
+    parser.add_argument("minutes", nargs="?", type=positive_int, default=60, help="time window in minutes (default: 60)")
+    time_window = parser.parse_args().minutes
 
     print(f"Checking for errors in the last {time_window} minutes...")
     print("=" * 80)

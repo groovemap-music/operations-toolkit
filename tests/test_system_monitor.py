@@ -380,7 +380,8 @@ def test_monitor_system_unreadable_logs_are_not_reported_as_no_errors(capsys) ->
 
 
 @pytest.mark.parametrize(("status", "code"), [(0, 0), (1, 1)])
-def test_main_exits_with_the_monitor_status(status: int, code: int) -> None:
+def test_main_exits_with_the_monitor_status(status: int, code: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("sys.argv", ["groovemap-system-monitor"])
     with patch.object(system_monitor, "monitor_system", return_value=status), pytest.raises(SystemExit) as exit_info:
         system_monitor.main()
     assert exit_info.value.code == code

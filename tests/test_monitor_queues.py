@@ -116,7 +116,7 @@ def test_monitor_queues_empty_list_is_not_a_fetch_failure(capsys) -> None:
 
 
 def test_main_passes_interval_argument(monkeypatch) -> None:
-    monkeypatch.setattr(monitor_queues.sys, "argv", ["groovemap-monitor-queues", "10"])
+    monkeypatch.setattr("sys.argv", ["groovemap-monitor-queues", "10"])
     with patch.object(monitor_queues, "monitor_queues") as monitor:
         monitor_queues.main()
     monitor.assert_called_once_with(10)

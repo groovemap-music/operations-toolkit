@@ -7,6 +7,7 @@ from typing import Any, cast
 
 import pika
 
+from utilities._cli import build_parser
 from utilities._transport import describe_error
 from utilities.catalog_contract import (
     AMQP_QUEUE_PREFIX_BRAINZGRAPHINATOR,
@@ -247,19 +248,13 @@ _BRAINZ_CONSUMERS = {"brainzgraphinator", "brainztableinator"}
 
 
 def main() -> None:
-    if len(sys.argv) < 2:
-        print("Usage: debug_message.py <queue_type> [consumer]")
-        print(f"Queue types (Discogs): {', '.join(_DISCOGS_TYPES)}")
-        print(f"Queue types (MusicBrainz): {', '.join(_MUSICBRAINZ_TYPES)}")
-        print(f"Consumers: {', '.join(_CONSUMER_PREFIXES)} (default: graphinator)")
-        sys.exit(1)
-
-    queue_type = sys.argv[1]
-    consumer = sys.argv[2] if len(sys.argv) > 2 else "graphinator"
-
-    if consumer not in _CONSUMER_PREFIXES:
-        print(f"Invalid consumer: {consumer}. Must be one of: {', '.join(_CONSUMER_PREFIXES)}")
-        sys.exit(1)
+    parser = build_parser("groovemap-debug-message", "Peek at one message in a consumer queue and check its shape.")
+    parser.add_argument("queue_type", help=f"Discogs: {', '.join(_DISCOGS_TYPES)}; MusicBrainz: {', '.join(_MUSICBRAINZ_TYPES)}")
+    parser.add_argument(
+        "consumer", nargs="?", default="graphinator", choices=list(_CONSUMER_PREFIXES), help="consumer whose queue to read (default: graphinator)"
+    )
+    args = parser.parse_args()
+    queue_type, consumer = args.queue_type, args.consumer
 
     source = "musicbrainz" if consumer in _BRAINZ_CONSUMERS else "discogs"
     valid_types = _MUSICBRAINZ_TYPES if source == "musicbrainz" else _DISCOGS_TYPES
@@ -270,8 +265,7 @@ def main() -> None:
     # that previously passed validation and built a queue name no consumer ever
     # declares, producing a confusing broker error instead of a clear message.
     if queue_type not in valid_types:
-        print(f"Invalid queue type {queue_type!r} for consumer {consumer!r} (source: {source}). Must be one of: {', '.join(valid_types)}")
-        sys.exit(1)
+        parser.error(f"invalid queue type {queue_type!r} for consumer {consumer!r} (source: {source}); must be one of: {', '.join(valid_types)}")
 
     queue_name = f"{_CONSUMER_PREFIXES[consumer]}-{queue_type}"
 

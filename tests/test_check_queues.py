@@ -193,7 +193,8 @@ def test_unexpected_error_without_text_names_its_type(capsys) -> None:
 
 
 @pytest.mark.parametrize(("result", "code"), [(0, 0), (1, 1)])
-def test_main_exits_with_the_check_status(result: int, code: int) -> None:
+def test_main_exits_with_the_check_status(result: int, code: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("sys.argv", ["groovemap-check-queues"])
     with patch.object(check_queues, "check_rabbitmq_queues", return_value=result), pytest.raises(SystemExit) as exit_info:
         check_queues.main()
     assert exit_info.value.code == code
@@ -204,6 +205,7 @@ def test_console_command_exits_one_when_nothing_listens(monkeypatch) -> None:
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
+    monkeypatch.setattr("sys.argv", ["groovemap-check-queues"])
     # The port is closed again here, so a connection to it is refused.
     monkeypatch.setenv("RABBITMQ_PROMETHEUS_URL", f"http://127.0.0.1:{port}")
     with pytest.raises(SystemExit) as exit_info:

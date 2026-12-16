@@ -432,24 +432,24 @@ def test_main_no_args_exits(monkeypatch: pytest.MonkeyPatch, capsys: pytest.Capt
     monkeypatch.setattr(debug_message.sys, "argv", ["debug_message.py"])
     with pytest.raises(SystemExit) as exc:
         debug_message.main()
-    assert exc.value.code == 1
-    assert "Usage:" in capsys.readouterr().out
+    assert exc.value.code == 2
+    assert "usage: groovemap-debug-message" in capsys.readouterr().err
 
 
 def test_main_invalid_queue_type(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     monkeypatch.setattr(debug_message.sys, "argv", ["debug_message.py", "bogus"])
     with pytest.raises(SystemExit) as exc:
         debug_message.main()
-    assert exc.value.code == 1
-    assert "Invalid queue type" in capsys.readouterr().out
+    assert exc.value.code == 2
+    assert "invalid queue type" in capsys.readouterr().err
 
 
 def test_main_invalid_consumer(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     monkeypatch.setattr(debug_message.sys, "argv", ["debug_message.py", "artists", "bogus"])
     with pytest.raises(SystemExit) as exc:
         debug_message.main()
-    assert exc.value.code == 1
-    assert "Invalid consumer" in capsys.readouterr().out
+    assert exc.value.code == 2
+    assert "invalid choice: 'bogus'" in capsys.readouterr().err
 
 
 def test_main_happy_path(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -489,9 +489,9 @@ def test_main_rejects_discogs_only_type_for_brainz_consumer(monkeypatch: pytest.
     monkeypatch.setattr(debug_message.sys, "argv", ["debug_message.py", "masters", "brainzgraphinator"])
     with pytest.raises(SystemExit) as exc:
         debug_message.main()
-    assert exc.value.code == 1
-    out = capsys.readouterr().out
-    assert "Invalid queue type" in out
+    assert exc.value.code == 2
+    out = capsys.readouterr().err
+    assert "invalid queue type" in out
     assert "brainzgraphinator" in out
 
 
@@ -501,9 +501,9 @@ def test_main_rejects_musicbrainz_only_type_for_discogs_consumer(monkeypatch: py
     monkeypatch.setattr(debug_message.sys, "argv", ["debug_message.py", "release-groups", "graphinator"])
     with pytest.raises(SystemExit) as exc:
         debug_message.main()
-    assert exc.value.code == 1
-    out = capsys.readouterr().out
-    assert "Invalid queue type" in out
+    assert exc.value.code == 2
+    out = capsys.readouterr().err
+    assert "invalid queue type" in out
     assert "graphinator" in out
 
 
