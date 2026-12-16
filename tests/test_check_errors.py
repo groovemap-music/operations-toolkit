@@ -168,3 +168,27 @@ def test_main_exits_with_one_line_error_when_docker_missing(
     captured = capsys.readouterr()
     assert captured.err == "Error: Docker CLI not found on PATH\n"
     assert "Traceback" not in captured.err
+
+
+def test_check_service_errors_ignores_info_lines_mentioning_errors() -> None:
+    logs = "graphinator-1  | 2026-12-14 10:00:00,123 - graphinator - INFO - Batch complete: 500 processed, 0 errors"
+    with patch.object(check_errors.subprocess, "run", return_value=_completed(logs)):
+        assert check_errors.check_service_errors("graphinator") == []
+
+
+def test_check_service_errors_strips_compose_prefix_and_timestamp_so_repeats_group(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(check_errors.sys, "argv", ["check_errors.py"])
+    logs = "\n".join(
+        [
+            "graphinator-1  | 2026-12-14 10:00:00,123 - graphinator - ERROR - Neo4j timeout",
+            "graphinator-1  | 2026-12-14 10:00:05,456 - graphinator - ERROR - Neo4j timeout",
+        ]
+    )
+    with patch.object(check_errors.subprocess, "run", return_value=_completed(logs)):
+        assert check_errors.check_service_errors("graphinator") == ["graphinator - ERROR - Neo4j timeout"] * 2
+        check_errors.main()
+    out = capsys.readouterr().out
+    assert "• Neo4j timeout (x2)" in out
