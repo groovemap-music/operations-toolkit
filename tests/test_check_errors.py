@@ -192,3 +192,17 @@ def test_check_service_errors_strips_compose_prefix_and_timestamp_so_repeats_gro
         check_errors.main()
     out = capsys.readouterr().out
     assert "• Neo4j timeout (x2)" in out
+
+
+def test_check_service_errors_masks_credentials_in_log_lines() -> None:
+    logs = (
+        "svc | 2026-12-14 10:00:00 - ERROR - Cannot reach bolt://neo4j:FAKE-log-pw@db:7687\n"
+        "svc | ERROR retry with password=FAKE-kv-pw token=FAKE-tok\n"
+    )
+    with patch("utilities.check_errors.docker_compose_output", return_value=logs):
+        errors = check_errors.check_service_errors("graphinator")
+    joined = "\n".join(errors)
+    assert "FAKE-log-pw" not in joined
+    assert "FAKE-kv-pw" not in joined
+    assert "FAKE-tok" not in joined
+    assert "bolt://neo4j:***@db:7687" in joined

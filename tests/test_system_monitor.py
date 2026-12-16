@@ -448,3 +448,19 @@ def test_monitor_system_reports_missing_docker_and_continues(
     assert "Total messages: 3" in out  # the non-Docker check still ran
     assert "Traceback" not in out
     assert out.rstrip().endswith("=" * 80)  # ran to completion
+
+
+def test_monitor_system_masks_credentials_in_recent_error_excerpts(capsys) -> None:
+    logs = "x - ERROR - Cannot reach bolt://neo4j:FAKE-log-pw@db:7687"
+    with (
+        patch.object(system_monitor, "get_docker_stats", return_value=[]),
+        patch.object(system_monitor, "get_queue_stats", return_value=[]),
+        patch.object(system_monitor, "check_neo4j_status", return_value="neo4j ok"),
+        patch.object(system_monitor, "check_postgres_status", return_value="pg ok"),
+        patch.object(system_monitor, "get_service_logs", return_value=logs),
+    ):
+        system_monitor.monitor_system()
+
+    out = capsys.readouterr().out
+    assert "FAKE-log-pw" not in out
+    assert "bolt://neo4j:***@db:7687" in out
