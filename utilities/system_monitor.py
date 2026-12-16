@@ -158,7 +158,10 @@ def build_node_count_query(labels: list[str]) -> str:
 def check_neo4j_status() -> str:
     """Check Neo4j database status with count-store reads, never a full node scan."""
     neo4j_username = os.environ.get("NEO4J_USERNAME", "neo4j")
-    neo4j_password = get_secret("NEO4J_PASSWORD", "")
+    try:
+        neo4j_password = get_secret("NEO4J_PASSWORD", "")
+    except ValueError as e:  # an unreadable NEO4J_PASSWORD_FILE
+        raise ObservationError(str(e)) from e
     env = os.environ.copy()
     env["NEO4J_USERNAME"] = neo4j_username
     env["NEO4J_PASSWORD"] = neo4j_password

@@ -532,3 +532,22 @@ def test_main_empty_queue_is_reported_and_exits_zero(monkeypatch: pytest.MonkeyP
     captured = capsys.readouterr()
     assert "No message available in queue" in captured.out
     assert captured.err == ""
+
+
+def test_get_message_names_an_unreadable_password_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An unreadable RABBITMQ_PASSWORD_FILE is a MessagePeekError, not a traceback."""
+    monkeypatch.delenv("RABBITMQ_PASSWORD", raising=False)
+    monkeypatch.setenv("RABBITMQ_PASSWORD_FILE", "/run/secrets/example-rabbitmq-password")
+    with pytest.raises(debug_message.MessagePeekError, match="Cannot read secret file for RABBITMQ_PASSWORD"):
+        debug_message.get_message_from_queue("q")
+
+
+def test_main_exits_one_line_on_an_unreadable_password_file(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setenv("RABBITMQ_PASSWORD_FILE", "/run/secrets/example-rabbitmq-password")
+    monkeypatch.setattr("sys.argv", ["debug-message", "releases", "graphinator"])
+    with pytest.raises(SystemExit) as exit_info:
+        debug_message.main()
+    assert exit_info.value.code == 1
+    err = capsys.readouterr().err
+    assert "Cannot read secret file for RABBITMQ_PASSWORD" in err
+    assert "Traceback" not in err
