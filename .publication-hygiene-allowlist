@@ -1,0 +1,5 @@
+# Reviewed exact paths exempt from publication hygiene (worktree and every commit).
+# docs/extraction.md: commit 15be6ff, already reachable from the published main, recorded a
+# workstation path in this file. The current text carries none; history cannot be rewritten
+# without the separately approved cutover in docs/history-rewrite-gate.md.
+docs/extraction.md

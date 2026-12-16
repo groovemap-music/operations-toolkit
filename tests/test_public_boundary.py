@@ -52,3 +52,14 @@ def test_history_rehearsal_is_backed_up_non_mutating_and_fail_closed() -> None:
         assert marker in rehearsal
     for forbidden in ("git push", "--force-with-lease", "remote set-url"):
         assert forbidden not in rehearsal
+
+
+def test_release_gate_scans_full_history_and_allowlist_is_reviewed() -> None:
+    root = Path(__file__).resolve().parents[1]
+
+    assert 'release-dry-run: check (hygiene "--history")' in (root / "Justfile").read_text()
+    entries = [
+        line.strip() for line in (root / ".publication-hygiene-allowlist").read_text().splitlines() if line.strip() and not line.startswith("#")
+    ]
+    assert entries == ["docs/extraction.md"]
+    assert "/Users/" not in (root / "docs/extraction.md").read_text()

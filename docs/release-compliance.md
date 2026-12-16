@@ -8,6 +8,9 @@ that credential-free gate because it adds the current network-backed Python vuln
 The root [recipe reference](../README.md#development) distinguishes validation, local mutation,
 operator observation, and the stateful broker peek.
 
+Before it builds, `just release-dry-run` scans every reachable commit with `just hygiene --history`;
+the one reviewed exception is listed in `.publication-hygiene-allowlist`.
+
 `just release-dry-run` creates the wheel and source distribution plus SHA-256 checksums, a
 CycloneDX SBOM, third-party notices, and provenance containing the exact source revision. It does
 not upload a package, create a tag, or change repository settings.

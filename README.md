@@ -87,7 +87,7 @@ maintenance recipes are:
 | `just audit` | Run the separate, network-backed vulnerability audit. |
 | `just format` | Rewrite tracked Python formatting and apply safe Ruff fixes locally. |
 | `just bump` | Update local version files, changelog, and lock data without committing, tagging, or publishing. |
-| `just release-dry-run` | Run `check`, then build checksums, an SBOM, notices, and exact-source provenance without publishing. |
+| `just release-dry-run` | Run `check`, a full-history `just hygiene --history` scan, then build checksums, an SBOM, notices, and exact-source provenance without publishing. |
 | `just history-rehearsal SOURCE OUTPUT` | Create private backup and sanitized-history evidence; never change a remote. |
 
 The repository-owned [coverage policy](docs/coverage-policy.md) records the measured utility
