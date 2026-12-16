@@ -13,7 +13,7 @@ from utilities import queue_metrics
 from utilities._cli import build_parser
 from utilities._transport import DockerUnavailableError, ObservationError, command_failure, docker_compose_output, docker_run
 from utilities.catalog_contract import DISCOGS_EXCHANGE_PREFIX, MUSICBRAINZ_EXCHANGE_PREFIX
-from utilities.secrets import get_secret
+from utilities.secrets import get_secret, redact_secrets
 
 
 if TYPE_CHECKING:
@@ -294,7 +294,7 @@ def monitor_system() -> int:
             unreadable.append(service)
             print(f"\n  {service}: could not read logs: {e}")
             continue
-        errors = [line for line in logs.split("\n") if "ERROR" in line or "Failed" in line]
+        errors = [redact_secrets(line) for line in logs.split("\n") if "ERROR" in line or "Failed" in line]
         if errors:
             error_found = True
             print(f"\n  {service}:")

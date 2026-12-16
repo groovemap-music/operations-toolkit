@@ -6,6 +6,7 @@ import sys
 
 from utilities._cli import build_parser, positive_int
 from utilities._transport import DockerUnavailableError, ObservationError, command_failure, docker_compose_output
+from utilities.secrets import redact_secrets
 
 
 _COMPOSE_PREFIX = re.compile(r"^[\w.-]+\s*\|\s*")
@@ -39,7 +40,7 @@ def check_service_errors(service: str, time_window: int = 60) -> list[str]:
         for line in logs.split("\n"):
             for pattern in error_patterns:
                 if re.search(pattern, line):
-                    errors.append(strip_log_prefix(line))
+                    errors.append(redact_secrets(strip_log_prefix(line)))
                     break
 
         return errors
