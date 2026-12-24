@@ -211,3 +211,33 @@ def test_console_command_exits_one_when_nothing_listens(monkeypatch) -> None:
     with pytest.raises(SystemExit) as exit_info:
         check_queues.main()
     assert exit_info.value.code == 1
+
+
+@pytest.mark.parametrize("text", ["abc", "0", "-1", "inf"])
+def test_invalid_sample_interval_exits_two_before_contacting_the_broker(
+    text: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr("sys.argv", ["groovemap-check-queues"])
+    monkeypatch.setenv("RABBITMQ_SAMPLE_INTERVAL", text)
+    with (
+        patch("requests.sessions.Session.send") as send,
+        patch.object(check_queues.queue_metrics, "fetch_queue_metrics") as fetch,
+        patch.object(check_queues.time, "sleep") as sleep,
+        pytest.raises(SystemExit) as exit_info,
+    ):
+        check_queues.main()
+    assert exit_info.value.code == 2
+    err = capsys.readouterr().err
+    assert err == f"Error: RABBITMQ_SAMPLE_INTERVAL must be a number of seconds from 1 to 3600, not {text!r}\n"
+    send.assert_not_called()
+    fetch.assert_not_called()
+    sleep.assert_not_called()
+
+
+def test_one_second_sample_interval_is_used(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("sys.argv", ["groovemap-check-queues"])
+    monkeypatch.setenv("RABBITMQ_SAMPLE_INTERVAL", "1")
+    with patch.object(check_queues, "check_rabbitmq_queues", return_value=0) as check, pytest.raises(SystemExit) as exit_info:
+        check_queues.main()
+    assert exit_info.value.code == 0
+    check.assert_called_once_with(1.0)

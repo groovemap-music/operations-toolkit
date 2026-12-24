@@ -16,7 +16,9 @@ checkout's environment while Docker Compose reads the project in the current dir
 Reads recent Docker Compose logs for the catalog pipeline services and groups lines matching
 error, exception, traceback, and processing-failure patterns.
 
-- `minutes` is an integer, optional, and defaults to `60`.
+- `minutes` is a whole number from 1 to 525600 (one year), optional, and defaults to `60`. Any
+  other value is a usage error: a one-line message on stderr and exit status 2, before any log is
+  read.
 - Requires the Docker CLI and access to the target Compose project.
 - Reads the services named in `GROOVEMAP_SERVICES` (default `extractor-discogs`,
   `extractor-musicbrainz`, `graphinator`, `tableinator`, `brainzgraphinator`, and
@@ -49,6 +51,8 @@ when none match.
   Needs no credentials; see [configuration](../docs/configuration.md) for `RABBITMQ_PROMETHEUS_URL`,
   `RABBITMQ_CONTAINER`, and `RABBITMQ_SAMPLE_INTERVAL`. The connection-name lookup needs the
   Docker CLI.
+- A `RABBITMQ_SAMPLE_INTERVAL` that is not a number of seconds from 1 to 3600 is reported on
+  stderr in one line, with exit status 2, before the broker is contacted.
 - Connection names come from `docker exec <container> rabbitmqctl` (`list_consumers` joined with
   `list_channels` and `list_connections`), verified on RabbitMQ 4.4.0 with
   `management_agent.disable_metrics_collector = true`. If that lookup fails, the rest of the
@@ -72,8 +76,9 @@ displays ready, unacknowledged, and total counts plus publish and acknowledgemen
 from consecutive refreshes (`-` on the first refresh or after a counter reset). Queues with
 unacknowledged messages are highlighted.
 
-- `seconds` is an integer passed to the refresh sleep, optional, and defaults to `5`; use a
-  positive value.
+- `seconds` is a whole number from 1 to 86400 (one day) passed to the refresh sleep, optional,
+  and defaults to `5`. Zero, a negative number, a non-integer or a larger value is a usage error:
+  a one-line message on stderr and exit status 2, before the broker is contacted.
 - Stop with Ctrl+C.
 - An empty successful response is displayed distinctly from a connection failure.
 - Displays queues named with the catalog contract prefixes; it does not declare, bind,
