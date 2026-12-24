@@ -11,6 +11,7 @@ import pytest
 import requests
 
 from groovemap_operations import queue_metrics
+from groovemap_operations._deployment import ConfigurationError
 
 
 FIXTURE = Path(__file__).parent / "fixtures" / "rabbitmq_detailed_metrics_4.4.0.prom"
@@ -134,9 +135,6 @@ def test_environment_configuration(monkeypatch: pytest.MonkeyPatch) -> None:
     assert queue_metrics.prometheus_url() == "http://rmq:15692"
     assert queue_metrics.sample_interval() == 2.5
     assert queue_metrics.broker_container() == "rmq"
-    for bad in ("abc", "0", "-3"):
-        monkeypatch.setenv("RABBITMQ_SAMPLE_INTERVAL", bad)
-        assert queue_metrics.sample_interval() == 5.0
 
 
 def test_display_endpoint_drops_credentials_and_path() -> None:
@@ -244,3 +242,17 @@ def test_describe_request_error_reports_the_http_status() -> None:
     assert queue_metrics.describe_request_error(requests.HTTPError(response=response), "http://rmq.example.test:15692") == (
         "HTTP 503 from http://rmq.example.test:15692"
     )
+
+
+@pytest.mark.parametrize(("text", "seconds"), [("", 5.0), ("  ", 5.0), ("1", 1.0), (" 2.5 ", 2.5), ("3600", 3600.0)])
+def test_sample_interval_accepts_one_second_to_an_hour(text: str, seconds: float, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RABBITMQ_SAMPLE_INTERVAL", text)
+    assert queue_metrics.sample_interval() == seconds
+
+
+@pytest.mark.parametrize("text", ["abc", "0", "-1", "-3", "0.5", "3601", "nan", "inf", "-inf"])
+def test_sample_interval_rejects_what_it_cannot_sample_at(text: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """These used to become the 5-second default silently ("inf" crashed the sleep instead)."""
+    monkeypatch.setenv("RABBITMQ_SAMPLE_INTERVAL", text)
+    with pytest.raises(ConfigurationError, match=r"^RABBITMQ_SAMPLE_INTERVAL must be a number of seconds from 1 to 3600, not "):
+        queue_metrics.sample_interval()

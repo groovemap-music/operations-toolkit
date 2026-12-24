@@ -4,7 +4,7 @@ import re
 import subprocess  # nosec B404
 import sys
 
-from groovemap_operations._cli import build_parser, positive_int
+from groovemap_operations._cli import bounded_int, build_parser
 from groovemap_operations._deployment import ConfigurationError, log_services
 from groovemap_operations._transport import DockerUnavailableError, ObservationError, command_failure, docker_compose_output
 from groovemap_operations.secrets import redact_secrets
@@ -50,9 +50,16 @@ def check_service_errors(service: str, time_window: int = 60) -> list[str]:
         raise ObservationError(command_failure(e)) from e
 
 
+# One year: longer than any log retention, and far below the ~292-year limit of the duration
+# Docker parses for --since, which would otherwise fail every service's log read.
+MAX_MINUTES = 525_600
+
+
 def main() -> None:
     parser = build_parser("groovemap-check-errors", "Scan the consumer and extractor service logs for errors (services: GROOVEMAP_SERVICES).")
-    parser.add_argument("minutes", nargs="?", type=positive_int, default=60, help="time window in minutes (default: 60)")
+    parser.add_argument(
+        "minutes", nargs="?", type=bounded_int(MAX_MINUTES), default=60, help=f"time window in minutes, 1 to {MAX_MINUTES} (default: 60)"
+    )
     time_window = parser.parse_args().minutes
     try:
         services = log_services()

@@ -6,7 +6,12 @@ from typing import Any
 import requests
 
 from groovemap_operations import queue_metrics
-from groovemap_operations._cli import build_parser, positive_int
+from groovemap_operations._cli import bounded_int, build_parser
+
+
+# One day: a longer refresh is no longer monitoring, and time.sleep raises OverflowError for an
+# interval above ~292 years.
+MAX_INTERVAL = 86_400
 
 
 def get_queue_stats(base_url: str | None = None) -> list[dict[str, Any]] | None:
@@ -86,7 +91,9 @@ def monitor_queues(interval: int = 5) -> None:
 def main() -> None:
     """Run the queue monitor CLI."""
     parser = build_parser("groovemap-monitor-queues", "Watch RabbitMQ queue depths and rates until interrupted.")
-    parser.add_argument("interval", nargs="?", type=positive_int, default=5, help="seconds between samples (default: 5)")
+    parser.add_argument(
+        "interval", nargs="?", type=bounded_int(MAX_INTERVAL), default=5, help=f"seconds between samples, 1 to {MAX_INTERVAL} (default: 5)"
+    )
     monitor_queues(parser.parse_args().interval)
 
 

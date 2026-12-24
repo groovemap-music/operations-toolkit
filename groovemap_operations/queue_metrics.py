@@ -9,6 +9,7 @@ joined from ``rabbitmqctl`` inside the broker container (verified on RabbitMQ 4.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import subprocess  # nosec B404
@@ -17,6 +18,7 @@ from urllib.parse import urlsplit
 
 import requests
 
+from groovemap_operations._deployment import ConfigurationError
 from groovemap_operations._transport import docker_exec_output, rabbitmq_detailed_metrics
 from groovemap_operations.catalog_contract import DISCOGS_EXCHANGE_PREFIX, MUSICBRAINZ_EXCHANGE_PREFIX
 
@@ -24,6 +26,10 @@ from groovemap_operations.catalog_contract import DISCOGS_EXCHANGE_PREFIX, MUSIC
 DEFAULT_PROMETHEUS_URL = "http://localhost:15692"
 DEFAULT_CONTAINER = "groovemap-rabbitmq"
 DEFAULT_SAMPLE_INTERVAL = 5.0
+# Below a second the two samples are too close for a meaningful rate; above an hour the check
+# is no longer a check.
+MIN_SAMPLE_INTERVAL = 1.0
+MAX_SAMPLE_INTERVAL = 3600.0
 
 _GAUGES = {
     "rabbitmq_detailed_queue_messages": "messages",
@@ -48,12 +54,26 @@ def broker_container() -> str:
 
 
 def sample_interval() -> float:
-    """Return the seconds between the two samples used for rates; invalid values use the default."""
-    try:
-        value = float(os.environ.get("RABBITMQ_SAMPLE_INTERVAL", DEFAULT_SAMPLE_INTERVAL))
-    except ValueError:
+    """Return the seconds between the two samples used for rates, from ``RABBITMQ_SAMPLE_INTERVAL``.
+
+    Unset or blank means the default. Anything else must be a number of seconds from
+    ``MIN_SAMPLE_INTERVAL`` to ``MAX_SAMPLE_INTERVAL``; a value outside that range, or one that is
+    not a number, raises ``ConfigurationError`` rather than quietly sampling at the default, so a
+    typo in the setting is reported instead of hidden.
+    """
+    text = os.environ.get("RABBITMQ_SAMPLE_INTERVAL", "").strip()
+    if not text:
         return DEFAULT_SAMPLE_INTERVAL
-    return value if value > 0 else DEFAULT_SAMPLE_INTERVAL
+    try:
+        value = float(text)
+    except ValueError:
+        value = math.nan
+    # NaN fails both comparisons, so "nan" is rejected along with "inf" and out-of-range numbers.
+    if not MIN_SAMPLE_INTERVAL <= value <= MAX_SAMPLE_INTERVAL:
+        raise ConfigurationError(
+            f"RABBITMQ_SAMPLE_INTERVAL must be a number of seconds from {MIN_SAMPLE_INTERVAL:g} to {MAX_SAMPLE_INTERVAL:g}, not {text!r}"
+        )
+    return value
 
 
 def queue_pattern() -> str:

@@ -7,7 +7,7 @@ placeholder secret-file paths; this repository does not contain a deployable env
 | --- | --- | --- | --- |
 | `RABBITMQ_PROMETHEUS_URL` | queue check, queue monitor, system monitor | `http://localhost:15692` | rabbitmq_prometheus base URL; `/metrics/detailed` is read without credentials. |
 | `RABBITMQ_CONTAINER` | queue check | `groovemap-rabbitmq` | Broker container used for `docker exec rabbitmqctl` to list consumer connection names. |
-| `RABBITMQ_SAMPLE_INTERVAL` | queue check | `5` | Seconds between the two samples used for publish and ack rates; invalid or non-positive values use the default. |
+| `RABBITMQ_SAMPLE_INTERVAL` | queue check | `5` | Seconds between the two samples used for publish and ack rates, a number from 1 to 3600; any other value is an error (exit status 2). |
 | `RABBITMQ_HOST` | debug message | `localhost` | AMQP broker host. |
 | `RABBITMQ_PORT` | debug message | `5672` | AMQP broker port, an integer from 1 to 65535; any other value is an error. |
 | `RABBITMQ_VHOST` | debug message | `/` | AMQP virtual host that holds the consumer queues. |

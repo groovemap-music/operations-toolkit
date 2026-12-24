@@ -8,6 +8,7 @@ import requests
 
 from groovemap_operations import queue_metrics
 from groovemap_operations._cli import build_parser
+from groovemap_operations._deployment import ConfigurationError
 from groovemap_operations._transport import describe_error
 
 
@@ -21,14 +22,16 @@ def _error(*lines: str) -> int:
     return 1
 
 
-def check_rabbitmq_queues() -> int:
+def check_rabbitmq_queues(interval: float | None = None) -> int:
     """Check the status of all consumer queues in RabbitMQ.
 
     Returns 0 when the endpoint was read (even with no matching queues) and 1 when it could
-    not be, so an unreachable broker is never mistaken for a healthy one.
+    not be, so an unreachable broker is never mistaken for a healthy one. ``interval`` defaults
+    to ``RABBITMQ_SAMPLE_INTERVAL``, which raises ``ConfigurationError`` when it is invalid.
     """
     base_url = queue_metrics.prometheus_url()
-    interval = queue_metrics.sample_interval()
+    if interval is None:
+        interval = queue_metrics.sample_interval()
 
     try:
         first = queue_metrics.fetch_queue_metrics(base_url)
@@ -102,9 +105,15 @@ def check_rabbitmq_queues() -> int:
 
 
 def main() -> None:
-    """Run the queue check CLI; exit 1 when the endpoint could not be read."""
+    """Run the queue check CLI; exit 2 on an invalid setting, 1 when the endpoint could not be read."""
     build_parser("groovemap-check-queues", "Report the status of every consumer queue; exits 1 when the broker cannot be read.").parse_args()
-    sys.exit(check_rabbitmq_queues())
+    try:
+        # Read before the first sample: a bad interval is a usage error, not a broker failure.
+        interval = queue_metrics.sample_interval()
+    except ConfigurationError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        sys.exit(2)
+    sys.exit(check_rabbitmq_queues(interval))
 
 
 if __name__ == "__main__":
