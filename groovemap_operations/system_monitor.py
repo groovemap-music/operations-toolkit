@@ -12,6 +12,7 @@ import requests
 from groovemap_operations import queue_metrics
 from groovemap_operations._cli import build_parser
 from groovemap_operations._deployment import ConfigurationError, log_services, neo4j_container, postgres_container
+from groovemap_operations._terminal import mark
 from groovemap_operations._transport import DockerUnavailableError, ObservationError, command_failure, docker_compose_output, docker_run
 from groovemap_operations.catalog_contract import DISCOGS_EXCHANGE_PREFIX, MUSICBRAINZ_EXCHANGE_PREFIX
 from groovemap_operations.secrets import get_secret, redact_secrets
@@ -190,7 +191,6 @@ def check_postgres_status() -> str:
                 os.environ.get("POSTGRES_USERNAME", "groovemap"),
                 "-d",
                 os.environ.get("POSTGRES_DATABASE", "groovemap"),
-                "-t",
                 "-c",
                 "SELECT relname, pg_size_pretty(pg_relation_size(relid)) as size, n_live_tup as rows FROM pg_stat_user_tables ORDER BY n_live_tup DESC LIMIT 10;",
             ],
@@ -234,7 +234,7 @@ def monitor_system() -> int:
     print("System Monitor for GrooveMap")
     print("=" * 80)
 
-    print("\n📦 Docker Container Status:")
+    print(f"\n{mark('📦')}Docker Container Status:")
     print("-" * 40)
     containers, problem = _observe(get_docker_stats)
     if containers is None:
@@ -249,7 +249,7 @@ def monitor_system() -> int:
             name = container.get("Name", "unknown")
             print(f"  {name:<30} Status: {status:<15} Health: {health}")
 
-    print("\n📬 RabbitMQ Queue Status:")
+    print(f"\n{mark('📬')}RabbitMQ Queue Status:")
     print("-" * 40)
     queues, problem = _observe(get_queue_stats)
     # An empty list is a successful 200 response from a broker with no queues declared yet
@@ -272,7 +272,7 @@ def monitor_system() -> int:
             print(f"  {name:<30} Ready: {ready:<8} Unacked: {unacked:<8} Total: {total}")
         print(f"\n  Total messages: {total_messages}")
 
-    print("\n🔷 Neo4j Database Status:")
+    print(f"\n{mark('🔷')}Neo4j Database Status:")
     print("-" * 40)
     neo4j_status, problem = _observe(check_neo4j_status)
     if neo4j_status is None:
@@ -281,7 +281,7 @@ def monitor_system() -> int:
     else:
         print(neo4j_status)
 
-    print("\n🐘 PostgreSQL Database Status:")
+    print(f"\n{mark('🐘')}PostgreSQL Database Status:")
     print("-" * 40)
     postgres_status, problem = _observe(check_postgres_status)
     if postgres_status is None:
@@ -290,7 +290,7 @@ def monitor_system() -> int:
     else:
         print(postgres_status)
 
-    print("\n⚠️  Recent Errors (last 50 lines):")
+    print(f"\n{mark('⚠️')}Recent Errors (last 50 lines):")
     print("-" * 40)
     error_found = False
     unreadable: list[str] = []

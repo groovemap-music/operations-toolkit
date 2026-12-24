@@ -105,6 +105,7 @@ def test_main_still_reports_the_readable_services_when_one_fails(
     assert captured.err == "Error: could not read logs for 1 of 6 services: tableinator\n"
 
 
+@pytest.mark.usefixtures("tty")
 def test_main_reports_grouped_errors(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     monkeypatch.setattr(check_errors.sys, "argv", ["check_errors.py", "15"])
 
@@ -209,6 +210,7 @@ def test_check_service_errors_masks_credentials_in_log_lines() -> None:
     assert "bolt://neo4j:***@db:7687" in joined
 
 
+@pytest.mark.usefixtures("tty")
 def test_main_scans_the_services_named_in_groovemap_services(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],

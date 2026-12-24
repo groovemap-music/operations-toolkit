@@ -9,6 +9,7 @@ import pika
 
 from groovemap_operations._cli import build_parser
 from groovemap_operations._deployment import AmqpEndpoint, ConfigurationError, amqp_endpoint
+from groovemap_operations._terminal import mark
 from groovemap_operations._transport import describe_error
 from groovemap_operations.catalog_contract import (
     AMQP_QUEUE_PREFIX_BRAINZGRAPHINATOR,
@@ -191,7 +192,7 @@ def analyze_message(message: dict[str, Any] | None, message_type: str, source: s
     schema for ``message_type`` — the two sources share type names but not
     wire shapes. The source/entity distinction is part of the promoted contract.
     """
-    print(f"\n📋 Message Analysis for {message_type} ({source})")
+    print(f"\n{mark('📋')}Message Analysis for {message_type} ({source})")
     print("=" * 60)
 
     if not message:
@@ -204,7 +205,7 @@ def analyze_message(message: dict[str, Any] | None, message_type: str, source: s
     field_specs = _MUSICBRAINZ_FIELD_SPECS if source == "musicbrainz" else _DISCOGS_FIELD_SPECS
     required_fields, optional_fields = field_specs.get(message_type, (["id", "sha256"], []))
 
-    print("\n✅ Required Fields:")
+    print(f"\n{mark('✅')}Required Fields:")
     missing_required = []
     for field in required_fields:
         if field in message:
@@ -213,7 +214,7 @@ def analyze_message(message: dict[str, Any] | None, message_type: str, source: s
             missing_required.append(field)
             print(f"  ✗ {field}: MISSING")
 
-    print("\n📌 Optional Fields:")
+    print(f"\n{mark('📌')}Optional Fields:")
     for field in optional_fields:
         if field in message:
             value = message[field]
@@ -226,7 +227,7 @@ def analyze_message(message: dict[str, Any] | None, message_type: str, source: s
         else:
             print(f"  - {field}: not present")
 
-    print("\n⚠️  Potential Issues:")
+    print(f"\n{mark('⚠️')}Potential Issues:")
     issues = []
 
     if missing_required:
@@ -255,7 +256,7 @@ def analyze_message(message: dict[str, Any] | None, message_type: str, source: s
     else:
         print("  No obvious issues detected")
 
-    print("\n📄 Full Message Structure:")
+    print(f"\n{mark('📄')}Full Message Structure:")
     formatted = json.dumps(message, indent=2)
     print(formatted[:1000] + "..." if len(formatted) > 1000 else formatted)
 
@@ -305,7 +306,7 @@ def main() -> None:
         print(f"Error: {e}", file=sys.stderr)
         sys.exit(1)
 
-    print(f"🔍 Debugging Queue: {queue_name}")
+    print(f"{mark('🔍')}Debugging Queue: {queue_name}")
     print(f"Broker: {endpoint}")
 
     try:
