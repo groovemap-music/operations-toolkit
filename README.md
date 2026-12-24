@@ -23,7 +23,7 @@ and `gitleaks`.
 ```bash
 mise install
 just setup
-just healthcheck python       # exit code 0 if a matching process is running, 1 if not
+just healthcheck python       # exit code 0 if a process with that executable name is running, 1 if not
 ```
 
 Commands that inspect a deployment run from that deployment's Compose project directory, with

@@ -151,13 +151,20 @@ Example release payloads carrying `media` (Discogs) and `media`/`media_raw` (Mus
 [`examples/discogs-release-with-media.json`](../examples/discogs-release-with-media.json) and
 [`examples/musicbrainz-release-with-media.json`](../examples/musicbrainz-release-with-media.json).
 
-## `groovemap-healthcheck <process-name>`
+## `groovemap-healthcheck [--substring] <process-name>`
 
-Scans the local process table for a command-line argument containing the requested name. The
-healthcheck process and all of its ancestors are excluded so it cannot match itself.
+Scans the local process table for a process whose executable name (basename of `argv[0]`, or the
+process name), script (basename of `argv[1]`, which covers console-script paths) or `-m` module
+equals the requested name exactly. Operands of other programs, such as `tail -f graphinator.log`
+or `vim graphinator.py`, do not match. The healthcheck process and all of its ancestors are
+excluded so it cannot match itself.
 
-- Exits `0` when a matching process exists and `1` otherwise.
+- Exits `0` and prints one line with the matching pid and what matched, or exits `1` and prints one
+  line saying what was searched for.
+- `--substring` restores the loose behaviour: the name anywhere in any command-line argument.
 - Reads process metadata only; it does not signal or restart processes.
+- Through `just healthcheck <name> [--substring]` a miss prints only that line (the recipe uses
+  `[no-exit-message]`, so just adds no "recipe failed" line).
 
 ```bash
 uv run --project "$toolkit" groovemap-healthcheck catalog-api

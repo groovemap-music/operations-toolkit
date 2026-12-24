@@ -134,9 +134,12 @@ debug-message *args:
     uv run --project {{quote(justfile_directory())}} groovemap-debug-message {{args}}
 
 # Observational: reads the local process table and signals no processes.
+# A miss exits 1 with the tool's own one-line message; [no-exit-message] drops just's extra
+# "recipe failed" line.
 [no-cd]
-healthcheck process:
-    uv run --project {{quote(justfile_directory())}} groovemap-healthcheck {{process}}
+[no-exit-message]
+healthcheck process *flags:
+    @uv run --project {{quote(justfile_directory())}} groovemap-healthcheck {{flags}} {{process}}
 
 # Observational: repeatedly reads queue statistics until interrupted.
 [no-cd]
