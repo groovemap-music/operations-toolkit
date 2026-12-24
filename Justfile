@@ -56,15 +56,17 @@ hygiene *args:
     #!/usr/bin/env bash
     set -euo pipefail
     set -- {{args}}
-    pin="$(cat .github/workflows/*.yml | sed -nE 's#^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]*groovemap-music/automation/\.github/workflows/reusable-ci\.yml@([^[:space:]]+).*#\2#p' | sort -u)"
-    if [[ ! "$pin" =~ ^[0-9a-f]{40}$ ]]; then
-      echo "ERROR .github/workflows/*.yml must pin reusable-ci.yml to exactly one full commit SHA" >&2
-      exit 2
-    fi
+    verifier=scripts/verify_automation_pin.py
+    # Offline and fail-closed: every automation reference must be '@<40 lowercase hex> # vX.Y.Z'.
+    pin="$(python3 -I "$verifier" --offline --print reusable-ci.yml)"
     cache="$(git rev-parse --git-common-dir)/publication-hygiene"
     script="$cache/$pin.py"
+    # The marker records that $pin was verified as the commit its tag peels to before the script was fetched.
+    verified="$script.verified"
     if [[ "${1:-}" == --fetch ]]; then
-      if [[ ! -s "$script" ]]; then
+      if [[ ! -s "$script" || ! -f "$verified" ]]; then
+        # Never fetch or run automation code for a pin that is not the release it names.
+        [[ "$(python3 -I "$verifier" --print reusable-ci.yml)" == "$pin" ]]
         mkdir -p "$cache"
         work="$(mktemp -d "$cache/fetch.XXXXXX")"
         trap 'rm -rf "$work"' EXIT
@@ -72,11 +74,12 @@ hygiene *args:
         git --git-dir="$work/source" fetch --quiet --depth=1 --no-tags https://github.com/groovemap-music/automation.git "$pin"
         git --git-dir="$work/source" show "$pin:scripts/publication-hygiene.py" > "$work/script.py"
         mv "$work/script.py" "$script"
+        : > "$verified"
       fi
       exit 0
     fi
-    if [[ ! -s "$script" ]]; then
-      echo "ERROR publication hygiene for $pin is not fetched; run: just hygiene --fetch" >&2
+    if [[ ! -s "$script" || ! -f "$verified" ]]; then
+      echo "ERROR publication hygiene for $pin is not fetched and verified; run: just hygiene --fetch" >&2
       exit 2
     fi
     exec python3 -I -B "$script" "$@"

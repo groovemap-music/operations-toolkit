@@ -1,12 +1,14 @@
 """Validate the immutable, actor-independent GitHub automation callers."""
 
+import re
 from pathlib import Path
 from tomllib import loads
 
+from scripts.verify_automation_pin import parse_workflows
+
 
 ROOT = Path(__file__).resolve().parents[1]
-CI_AUTOMATION_REVISION = "8e00573c94eac5e4f9a5cad6b989b51f6572fde5"
-RELEASE_AUTOMATION_REVISION = "8e00573c94eac5e4f9a5cad6b989b51f6572fde5"
+CHECKOUT_PIN = re.compile(r"^      - uses: actions/checkout@[0-9a-f]{40} # v[0-9]+\.[0-9]+\.[0-9]+$", re.MULTILINE)
 COVERAGE_FLOOR = 99.39
 
 
@@ -26,7 +28,7 @@ def validate_ci() -> None:
             "branches: [main]",
             "schedule:",
             "workflow_dispatch:",
-            f"groovemap-music/automation/.github/workflows/reusable-ci.yml@{CI_AUTOMATION_REVISION}",
+            "groovemap-music/automation/.github/workflows/reusable-ci.yml@",
             "language: python",
             "setup-command: just setup",
             "check-command: just check",
@@ -46,7 +48,35 @@ def validate_ci() -> None:
     for forbidden in ("github.actor", "dependabot[bot]", "pull_request_target", "secrets: inherit", "if:"):
         assert forbidden not in lowered, f"CI must not contain an actor-specific or reduced path: {forbidden}"
     jobs = workflow.split("jobs:\n", 1)[1]
-    assert sum(line.startswith("  ") and not line.startswith("    ") and line.rstrip().endswith(":") for line in jobs.splitlines()) == 1
+    job_names = [line.strip() for line in jobs.splitlines() if line.startswith("  ") and not line.startswith("    ") and line.rstrip().endswith(":")]
+    assert job_names == ["required:", "automation-pin:"], "CI must be the reusable caller plus the caller-owned Automation pin job"
+    validate_pin_job(jobs.split("  automation-pin:\n", 1)[1])
+
+
+def validate_pin_job(job: str) -> None:
+    """Require the caller-owned job that verifies every automation pin to stay minimal and unprivileged."""
+    require_markers(
+        job,
+        {
+            "    name: Automation pin\n",
+            "    runs-on: ubuntu-24.04\n",
+            "    permissions:\n      contents: read\n",
+            "          persist-credentials: false\n",
+            "        run: python3 -I scripts/verify_automation_pin.py\n",
+        },
+        "Automation pin job",
+    )
+    assert len(CHECKOUT_PIN.findall(job)) == 1, "Automation pin job must use exactly one SHA-pinned actions/checkout"
+    assert job.count("uses:") == 1 and job.count("run:") == 1, "Automation pin job may only check out and run the verifier"
+    for forbidden in ("secrets", "setup-", "check-command", "id-token", "write"):
+        assert forbidden not in job, f"Automation pin job must not use {forbidden}"
+
+
+def validate_pins() -> None:
+    """Require every automation reference to be one well-formed release pin, shared by both callers."""
+    pins = parse_workflows(ROOT / ".github/workflows")
+    assert len({(pin.sha, pin.tag) for pin in pins}) == 1, "every automation reference must pin the same release"
+    assert {pin.source.rsplit("/", 1)[1] for pin in pins} == {"ci.yml", "release.yml"}
 
 
 def validate_release() -> None:
@@ -59,7 +89,7 @@ def validate_release() -> None:
             "attestations: write",
             "contents: read",
             "id-token: write",
-            f"groovemap-music/automation/.github/workflows/reusable-release.yml@{RELEASE_AUTOMATION_REVISION}",
+            "groovemap-music/automation/.github/workflows/reusable-release.yml@",
             "repository-name: operations-toolkit",
             "setup-command: just setup",
             "check-command: just check",
@@ -114,6 +144,7 @@ def validate_coverage_policy() -> None:
 
 def validate_repository() -> None:
     """Validate all automation surfaces and reject retired bot workflows."""
+    validate_pins()
     validate_ci()
     validate_release()
     validate_dependabot()
