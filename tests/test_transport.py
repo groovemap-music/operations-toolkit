@@ -1,4 +1,4 @@
-"""Tests for utilities/_transport.py — the missing-Docker-CLI path and failure descriptions."""
+"""Tests for groovemap_operations/_transport.py — the missing-Docker-CLI path and failure descriptions."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from utilities._transport import (
+from groovemap_operations._transport import (
     DockerUnavailableError,
     command_failure,
     describe_error,

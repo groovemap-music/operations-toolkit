@@ -1,4 +1,4 @@
-"""Tests for utilities/check_errors.py — the service-log error scanner.
+"""Tests for groovemap_operations/check_errors.py — the service-log error scanner.
 
 Also pins two repository contracts:
 - ``subprocess.run`` is always called with ``timeout=`` and ``TimeoutExpired``
@@ -15,9 +15,9 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from utilities import check_errors
-from utilities._deployment import DEFAULT_SERVICES
-from utilities._transport import ObservationError
+from groovemap_operations import check_errors
+from groovemap_operations._deployment import DEFAULT_SERVICES
+from groovemap_operations._transport import ObservationError
 
 
 def _completed(stdout: str) -> MagicMock:
@@ -200,7 +200,7 @@ def test_check_service_errors_masks_credentials_in_log_lines() -> None:
         "svc | 2026-12-14 10:00:00 - ERROR - Cannot reach bolt://neo4j:FAKE-log-pw@db:7687\n"
         "svc | ERROR retry with password=FAKE-kv-pw token=FAKE-tok\n"
     )
-    with patch("utilities.check_errors.docker_compose_output", return_value=logs):
+    with patch("groovemap_operations.check_errors.docker_compose_output", return_value=logs):
         errors = check_errors.check_service_errors("graphinator")
     joined = "\n".join(errors)
     assert "FAKE-log-pw" not in joined

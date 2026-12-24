@@ -1,4 +1,4 @@
-"""Tests for utilities/check_queues.py — the RabbitMQ consumer-queue reporter."""
+"""Tests for groovemap_operations/check_queues.py — the RabbitMQ consumer-queue reporter."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from unittest.mock import patch
 import pytest
 import requests
 
-from utilities import check_queues, queue_metrics
+from groovemap_operations import check_queues, queue_metrics
 
 
 def _queue(name: str, *, consumers: int = 0, acked: int = 0, published: int = 0) -> dict:

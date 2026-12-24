@@ -1,4 +1,4 @@
-"""Tests for utilities/queue_metrics.py — /metrics/detailed parsing, rates, consumer join."""
+"""Tests for groovemap_operations/queue_metrics.py — /metrics/detailed parsing, rates, consumer join."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from unittest.mock import MagicMock
 import pytest
 import requests
 
-from utilities import queue_metrics
+from groovemap_operations import queue_metrics
 
 
 FIXTURE = Path(__file__).parent / "fixtures" / "rabbitmq_detailed_metrics_4.4.0.prom"

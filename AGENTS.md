@@ -6,7 +6,7 @@
 - Promote a producer contract and its generated binding only from the commit recorded in
   `contracts/catalog-events/v1/<producer>/source.json`, byte-for-byte; run
   `just contract-check` afterward.
-- `utilities/catalog_contract.py` is the hand-authored adapter over both promoted producers.
+- `groovemap_operations/catalog_contract.py` is the hand-authored adapter over both promoted producers.
   Editing it must not change a frozen AMQP identifier in
   `tests/test_catalog_contract_frozen_identifiers.py`.
 - Run `just check` before proposing a change.

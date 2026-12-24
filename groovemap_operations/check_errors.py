@@ -4,10 +4,10 @@ import re
 import subprocess  # nosec B404
 import sys
 
-from utilities._cli import build_parser, positive_int
-from utilities._deployment import ConfigurationError, log_services
-from utilities._transport import DockerUnavailableError, ObservationError, command_failure, docker_compose_output
-from utilities.secrets import redact_secrets
+from groovemap_operations._cli import build_parser, positive_int
+from groovemap_operations._deployment import ConfigurationError, log_services
+from groovemap_operations._transport import DockerUnavailableError, ObservationError, command_failure, docker_compose_output
+from groovemap_operations.secrets import redact_secrets
 
 
 _COMPOSE_PREFIX = re.compile(r"^[\w.-]+\s*\|\s*")

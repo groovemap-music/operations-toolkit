@@ -1,4 +1,4 @@
-"""Tests for utilities/healthcheck.py — the container process healthcheck."""
+"""Tests for groovemap_operations/healthcheck.py — the container process healthcheck."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from unittest.mock import MagicMock, patch
 import psutil
 import pytest
 
-from utilities import healthcheck
+from groovemap_operations import healthcheck
 
 
 def _proc(cmdline: list[str] | None, pid: int = 4242) -> MagicMock:
@@ -121,7 +121,7 @@ class TestSelfExclusion:
 
     def test_own_process_is_excluded_even_though_cmdline_matches(self) -> None:
         own_pid = 4321
-        self_proc = _proc(["python", "utilities/healthcheck.py", "graphinator"], pid=own_pid)
+        self_proc = _proc(["python", "groovemap_operations/healthcheck.py", "graphinator"], pid=own_pid)
         with (
             patch.object(healthcheck, "_excluded_pids", return_value={own_pid}),
             patch.object(healthcheck.psutil, "process_iter", return_value=[self_proc]),

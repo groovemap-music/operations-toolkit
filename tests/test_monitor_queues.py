@@ -1,4 +1,4 @@
-"""Tests for utilities/monitor_queues.py — the real-time queue monitor."""
+"""Tests for groovemap_operations/monitor_queues.py — the real-time queue monitor."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import requests
 
-from utilities import monitor_queues
+from groovemap_operations import monitor_queues
 
 
 def _q(name: str, ready: int, unacked: int, total: int, *, acked: int = 0, published: int = 0) -> dict:

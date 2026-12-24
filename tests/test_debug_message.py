@@ -1,4 +1,4 @@
-"""Tests for utilities/debug_message.py — the queue message peeker/analyzer."""
+"""Tests for groovemap_operations/debug_message.py — the queue message peeker/analyzer."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import pika.exceptions
 import pytest
 from pika.adapters.utils.connection_workflow import AMQPConnectorSocketConnectError
 
-from utilities import debug_message
+from groovemap_operations import debug_message
 
 
 def _fake_connection(body: bytes | None) -> MagicMock:

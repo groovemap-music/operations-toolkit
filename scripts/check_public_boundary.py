@@ -61,9 +61,9 @@ def tracked_files(root: Path, *pathspecs: str) -> list[Path]:
 
 def public_files(root: Path) -> list[Path]:
     """Return tracked artifacts intended to explain or configure the public toolkit."""
-    named = (root / "README.md", root / "utilities/README.md")
+    named = (root / "README.md", root / "groovemap_operations/README.md")
     directories = (root / "docs", root / "examples")
-    tracked = tracked_files(root, "README.md", "utilities/README.md", "docs/*.md", "examples/*")
+    tracked = tracked_files(root, "README.md", "groovemap_operations/README.md", "docs/*.md", "examples/*")
     return [path for path in tracked if path in named or path.parent in directories]
 
 
@@ -125,7 +125,7 @@ def find_repository_violations(root: Path = ROOT) -> list[str]:
         return (root / relative).read_text()
 
     root_readme = read("README.md")
-    command_reference = read("utilities/README.md")
+    command_reference = read("groovemap_operations/README.md")
     api_reference = read("docs/python-api.md")
     docs_index = read("docs/README.md")
     architecture = read("docs/architecture.md")
@@ -136,7 +136,7 @@ def find_repository_violations(root: Path = ROOT) -> list[str]:
         commands = set(tomllib.load(source)["project"]["scripts"])
     for command in sorted(commands):
         require(f"`{command}`" in root_readme, "README.md", f"must document console command `{command}`")
-        require(f"`{command}" in command_reference, "utilities/README.md", f"must document console command `{command}`")
+        require(f"`{command}" in command_reference, "groovemap_operations/README.md", f"must document console command `{command}`")
     for api_name in sorted(PUBLIC_API_NAMES):
         require(
             f"`{api_name}`" in api_reference or f"`{api_name}(" in api_reference, "docs/python-api.md", f"must document public API name `{api_name}`"
@@ -147,7 +147,7 @@ def find_repository_violations(root: Path = ROOT) -> list[str]:
     for recipe in sorted(recipes):
         require(
             f"`just {recipe}" in recipe_docs,
-            "README.md, utilities/README.md or docs/history-rewrite-gate.md",
+            "README.md, groovemap_operations/README.md or docs/history-rewrite-gate.md",
             f"must document Just recipe `just {recipe}`",
         )
 
@@ -184,7 +184,9 @@ def find_repository_violations(root: Path = ROOT) -> list[str]:
             require(fragment not in text, name, f"must not name the retired {fragment!r}")
     operator_docs = "\n".join(public_text.values())
     for producer in ("discogs-ingestion", "musicbrainz-ingestion"):
-        require(producer in operator_docs, "README.md, utilities/README.md, docs/*.md or examples/*", f"must name the producer {producer!r}")
+        require(
+            producer in operator_docs, "README.md, groovemap_operations/README.md, docs/*.md or examples/*", f"must name the producer {producer!r}"
+        )
 
     for path in tracked_files(root, *SCANNED_EXTENSIONS):
         require(

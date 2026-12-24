@@ -1,4 +1,4 @@
-"""Tests for utilities/system_monitor.py — the whole-system status dashboard.
+"""Tests for groovemap_operations/system_monitor.py — the whole-system status dashboard.
 
 Pins the repository subprocess-timeout contract (every ``subprocess.run`` passes
 ``timeout=`` and both ``CalledProcessError`` and ``TimeoutExpired`` are caught)
@@ -15,8 +15,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 import requests
 
-from utilities import system_monitor
-from utilities._transport import ObservationError
+from groovemap_operations import system_monitor
+from groovemap_operations._transport import ObservationError
 
 
 if TYPE_CHECKING:

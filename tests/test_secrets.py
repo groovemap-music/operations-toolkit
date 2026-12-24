@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from utilities.secrets import get_secret
+from groovemap_operations.secrets import get_secret
 
 
 if TYPE_CHECKING:
@@ -35,7 +35,7 @@ def test_unreadable_file_does_not_fall_back(monkeypatch: pytest.MonkeyPatch) -> 
 
 
 def test_redact_secrets_masks_url_passwords_and_key_value_pairs() -> None:
-    from utilities.secrets import redact_secrets
+    from groovemap_operations.secrets import redact_secrets
 
     assert redact_secrets("Cannot reach bolt://neo4j:FAKE-pw@db:7687") == "Cannot reach bolt://neo4j:***@db:7687"
     assert redact_secrets("amqp://u:p%40ss@mq/vhost ok") == "amqp://u:***@mq/vhost ok"

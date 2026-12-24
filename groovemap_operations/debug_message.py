@@ -7,16 +7,16 @@ from typing import Any, cast
 
 import pika
 
-from utilities._cli import build_parser
-from utilities._deployment import AmqpEndpoint, ConfigurationError, amqp_endpoint
-from utilities._transport import describe_error
-from utilities.catalog_contract import (
+from groovemap_operations._cli import build_parser
+from groovemap_operations._deployment import AmqpEndpoint, ConfigurationError, amqp_endpoint
+from groovemap_operations._transport import describe_error
+from groovemap_operations.catalog_contract import (
     AMQP_QUEUE_PREFIX_BRAINZGRAPHINATOR,
     AMQP_QUEUE_PREFIX_BRAINZTABLEINATOR,
     AMQP_QUEUE_PREFIX_GRAPHINATOR,
     AMQP_QUEUE_PREFIX_TABLEINATOR,
 )
-from utilities.secrets import get_secret
+from groovemap_operations.secrets import get_secret
 
 
 def _peek_message_body(

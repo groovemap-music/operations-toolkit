@@ -17,7 +17,7 @@ enforced two-decimal floor: 99.39%
 ```
 
 Run `just coverage` to reproduce the measurement. Coverage collects every test under `tests/`
-and measures the complete `utilities` package. It omits only test files and package
+and measures the complete `groovemap_operations` package. It omits only test files and package
 `__init__.py` markers. The measured package includes `_transport.py`, `catalog_contract.py`,
 `check_errors.py`, `check_queues.py`, `debug_message.py`, `healthcheck.py`,
 `monitor_queues.py`, `queue_metrics.py`, `secrets.py`, and `system_monitor.py`; operator entry

@@ -24,7 +24,7 @@ typecheck:
     uv run mypy
 
 test:
-    uv run pytest --cov=utilities --cov-report=term-missing --cov-report=xml
+    uv run pytest --cov=groovemap_operations --cov-report=term-missing --cov-report=xml
 
 coverage: test
 
