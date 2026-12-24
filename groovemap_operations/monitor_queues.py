@@ -7,6 +7,7 @@ import requests
 
 from groovemap_operations import queue_metrics
 from groovemap_operations._cli import bounded_int, build_parser
+from groovemap_operations._terminal import clear_screen, highlight
 
 
 # One day: a longer refresh is no longer monitoring, and time.sleep raises OverflowError for an
@@ -49,7 +50,7 @@ def monitor_queues(interval: int = 5) -> None:
                 time.sleep(interval)
                 continue
 
-            print("\033[2J\033[H")
+            print(clear_screen(), end="")
             print(f"RabbitMQ Queue Monitor - {time.strftime('%Y-%m-%d %H:%M:%S')}")
             print("-" * 80)
             if not queues:
@@ -75,7 +76,7 @@ def monitor_queues(interval: int = 5) -> None:
                 line = f"{name:<50} {ready:<10} {unacked:<10} {total:<10} {publish:<8} {ack:<8}"
 
                 if unacked > 0:
-                    print(f"\033[93m{line}\033[0m")
+                    print(highlight(line))
                 else:
                     print(line)
 

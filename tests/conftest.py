@@ -6,6 +6,8 @@ with ``monkeypatch``.
 
 from __future__ import annotations
 
+import sys
+
 import pytest
 
 
@@ -24,3 +26,11 @@ DEPLOYMENT_VARIABLES = (
 def _default_deployment(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in DEPLOYMENT_VARIABLES:
         monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture
+def tty(capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make the captured stdout claim to be a terminal, with ``NO_COLOR`` unset."""
+    del capsys  # requested so that ``sys.stdout`` is the capture object patched below
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    monkeypatch.setattr(type(sys.stdout), "isatty", lambda _: True)

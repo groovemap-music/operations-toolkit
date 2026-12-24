@@ -99,8 +99,7 @@ audit:
 bump-preview:
     uv run cz bump --dry-run --changelog --yes --check-consistency
 
-# Update local version metadata and changelog only; do not commit, tag, push, or publish.
-# The wrapper keeps a hand-written `## Unreleased` section as `### Release notes` under the new version.
+# Update local version files and changelog only (keeps `## Unreleased` notes); never commits, tags, pushes or publishes.
 bump:
     uv run python scripts/bump_keeping_release_notes.py
     uv lock
@@ -121,7 +120,7 @@ history-rehearsal source-repository output-directory:
 check-errors *args:
     uv run --project {{quote(justfile_directory())}} groovemap-check-errors {{args}}
 
-# Observational: reads one rabbitmq_prometheus /metrics/detailed snapshot without changing queues.
+# Observational: two rabbitmq_prometheus samples for rates, plus rabbitmqctl in the broker container for consumers.
 [no-cd]
 check-queues:
     uv run --project {{quote(justfile_directory())}} groovemap-check-queues

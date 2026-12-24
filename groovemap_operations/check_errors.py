@@ -6,6 +6,7 @@ import sys
 
 from groovemap_operations._cli import bounded_int, build_parser
 from groovemap_operations._deployment import ConfigurationError, log_services
+from groovemap_operations._terminal import mark
 from groovemap_operations._transport import DockerUnavailableError, ObservationError, command_failure, docker_compose_output
 from groovemap_operations.secrets import redact_secrets
 
@@ -81,7 +82,7 @@ def _run(services: list[str], time_window: int) -> list[str]:
     unreadable: list[str] = []
 
     for service in services:
-        print(f"\n📋 {service.upper()}")
+        print(f"\n{mark('📋')}{service.upper()}")
         print("-" * 40)
 
         try:
@@ -111,7 +112,7 @@ def _run(services: list[str], time_window: int) -> list[str]:
                 print(f"  • {error_msg} (x{count})")
                 total_errors += count
         else:
-            print("  ✅ No errors found")
+            print(f"  {mark('✅')}No errors found")
 
     print("\n" + "=" * 80)
     if unreadable:
@@ -120,7 +121,7 @@ def _run(services: list[str], time_window: int) -> list[str]:
         print(f"Total errors found: {total_errors}")
 
     if total_errors > 0:
-        print("\n💡 Tip: Use 'docker compose logs <service> --tail=100 | grep -A5 -B5 ERROR' for context")
+        print(f"\n{mark('💡')}Tip: Use 'docker compose logs <service> --tail=100 | grep -A5 -B5 ERROR' for context")
 
     return unreadable
 

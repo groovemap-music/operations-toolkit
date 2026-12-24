@@ -84,7 +84,7 @@ def check_rabbitmq_queues(interval: float | None = None) -> int:
         return _error(
             f"Error: Could not connect to RabbitMQ Prometheus endpoint at {queue_metrics.display_endpoint(base_url)}",
             "\nMake sure:",
-            "1. RabbitMQ is running (docker-compose up -d)",
+            "1. RabbitMQ is running (docker compose up -d)",
             "2. The rabbitmq_prometheus plugin is enabled",
             "3. Port 15692 is accessible (or set RABBITMQ_PROMETHEUS_URL)",
         )
