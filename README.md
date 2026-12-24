@@ -79,10 +79,10 @@ maintenance recipes are:
 | `just format-check` / `just lint` / `just typecheck` | Check formatting, lint, and Python types independently. |
 | `just test` / `just coverage` | Run the same unit suite with coverage; `coverage` is the alias used by `check` and CI. |
 | `just contract-check` | Verify both promoted producer contracts and generated bindings against their provenance digests. |
-| `just public-boundary-check` / `just automation-check` | Check public artifacts and immutable GitHub automation. |
+| `just public-boundary-check` / `just automation-check` | Check public artifacts and immutable GitHub automation. The boundary check reads only files git tracks, and each failure names the file and the rule. |
 | `just build` / `just install-check` | Build distributions and verify the wheel in an isolated environment. |
 | `just license-check` / `just secret-scan` / `just bump-preview` | Check licenses, Git history and worktree secrets, and version consistency. |
-| `just hygiene --base origin/main` | Repository extension: run the publication-hygiene script CI runs at the automation revision `reusable-ci.yml` pins. `just setup` fetches it (`just hygiene --fetch`); `check` runs it offline. |
+| `just hygiene --base origin/main` | Repository extension: run the publication-hygiene script CI runs at the automation revision `reusable-ci.yml` pins. `just setup` fetches it (`just hygiene --fetch`); `check` runs it offline, and when it is not fetched `check` warns and skips it locally but fails under CI (`CI=true`). `just release-dry-run` always requires it. |
 | `just check` | Run every credential-free validation capability above. |
 | `just audit` | Run the separate, network-backed vulnerability audit. |
 | `just format` | Rewrite tracked Python formatting and apply safe Ruff fixes locally. |
