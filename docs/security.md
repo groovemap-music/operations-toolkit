@@ -26,7 +26,9 @@ Never attach raw command output to this public repository.
 `groovemap-healthcheck`, and `groovemap-system-monitor` are observational. Their reads can still
 expose topology, counts, process arguments, and log excerpts. `groovemap-debug-message` is
 stateful: it gets one delivery and requeues it before parsing, retaining the body but potentially
-changing delivery order. None of the six commands purges a queue, acknowledges a delivery,
+changing delivery order, and marking the message `redelivered=True` and, on quorum queues, raising
+its `x-acquired-count` header (repeated peeks may count toward a `delivery-limit`; not verified).
+Avoid it on production queues whose consumers act on those marks. None of the six commands purges a queue, acknowledges a delivery,
 changes a database, restarts a service, or edits deployment configuration.
 
 ## Repository checks

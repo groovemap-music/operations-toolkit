@@ -61,3 +61,11 @@ def test_documented_commands_name_the_checkout_explicitly(document: Path) -> Non
     bare_runs = re.findall(r"uv run (?!--project )\S*groovemap-[a-z-]+", document.read_text())
 
     assert bare_runs == [], "outside the checkout a bare `uv run` cannot find the commands; use `uv run --project`"
+
+
+def test_command_reference_names_the_marks_a_peek_leaves() -> None:
+    reference = (REPOSITORY / "utilities" / "README.md").read_text()
+    section = reference.split("## `groovemap-debug-message", 1)[1].split("\n## ", 1)[0]
+    assert "redelivered" in section
+    assert "x-acquired-count" in section
+    assert "delivery-limit" in section

@@ -106,8 +106,19 @@ delivery with `basic_nack`, and then reports required/optional field shape.
   already been requeued. The RabbitMQ password is never printed.
 - The command prints message fields and up to 1,000 characters of the message. Treat output as
   operational data.
-- A peek can affect delivery ordering even though the message is requeued; do not use it when
-  that temporary delivery is unacceptable.
+- A peek is not read-only. A requeued delivery is a redelivery: the next consumer sees the head
+  message with `redelivered=True`, so a consumer that treats `redelivered` as "a previous attempt
+  failed" will misread it. On a quorum queue, RabbitMQ 4.4.0 also showed the head message with
+  an `x-acquired-count` header that had grown (25 after repeated peeks), so peeks are counted
+  there too. The delivery order can change as well.
+- Whether repeated peeks push a message toward a quorum queue's `delivery-limit`, and so toward
+  dead-lettering or dropping, was not verified against RabbitMQ's documentation or a broker;
+  assume it can. Do not peek a production queue that has a `delivery-limit`, or whose consumers
+  act on `redelivered` or `x-acquired-count`, unless that is acceptable. The code cannot avoid
+  this: `basic_get` followed by `basic_nack(requeue=True)` is the only way this command reads a
+  body without consuming it, and AMQP 0-9-1 has no non-destructive read. A queue-browse that
+  leaves no mark would need a different mechanism (for example a stream queue) and is out of
+  scope here.
 
 ```bash
 uv run --project "$toolkit" groovemap-debug-message releases graphinator
@@ -180,8 +191,8 @@ The same commands are exposed through `just check-errors [minutes]`, `just check
 is invoked from, so call them from the Compose project directory with
 `just --justfile "$toolkit/Justfile" <recipe> [arguments]`.
 The recipes retain the command boundaries above: five are observational, while
-`just debug-message` performs the documented get-and-requeue operation and can affect delivery
-ordering.
+`just debug-message` performs the documented get-and-requeue operation: it can affect delivery
+ordering and leaves `redelivered=True` and a raised `x-acquired-count` on the head message.
 
 See the [public Python API](../docs/python-api.md), [configuration reference](../docs/configuration.md),
 and [security boundary](../docs/security.md) for the reusable and operational contracts.

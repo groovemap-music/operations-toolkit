@@ -126,7 +126,8 @@ check-errors *args:
 check-queues:
     uv run --project {{quote(justfile_directory())}} groovemap-check-queues
 
-# Stateful broker peek: immediately requeues one delivery and may change delivery order.
+# Stateful broker peek: requeues one delivery, which may change delivery order, sets redelivered=True and
+# raises x-acquired-count on quorum queues (may count toward delivery-limit). Avoid on production queues.
 [no-cd]
 debug-message *args:
     uv run --project {{quote(justfile_directory())}} groovemap-debug-message {{args}}
