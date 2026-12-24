@@ -179,6 +179,25 @@ def _ctl_run(consumers: list[dict], channels: list[dict], connections: list[dict
     return MagicMock(side_effect=run)
 
 
+def test_consumer_connections_prefers_the_name_the_client_set() -> None:
+    run = _ctl_run(
+        [
+            {"queue_name": "q1", "channel_pid": "ch1", "consumer_tag": "t1"},
+            {"queue_name": "q1", "channel_pid": "ch2", "consumer_tag": "t2"},
+            {"queue_name": "q1", "channel_pid": "ch3", "consumer_tag": "t3"},
+        ],
+        [{"pid": "ch1", "connection": "c1"}, {"pid": "ch2", "connection": "c2"}, {"pid": "ch3", "connection": "c3"}],
+        [
+            {"pid": "c1", "user_provided_name": "judge-fake-graphinator", "name": "172.17.0.1:39820 -> 172.17.0.6:5672"},
+            {"pid": "c2", "user_provided_name": None, "name": "172.17.0.1:39821 -> 172.17.0.6:5672"},
+            {"pid": "c3", "name": "172.17.0.1:39822 -> 172.17.0.6:5672"},
+        ],
+    )
+    names = [c["connection_name"] for c in queue_metrics.consumer_connections("rmq", run=run)["q1"]]
+    assert names == ["judge-fake-graphinator", "172.17.0.1:39821 -> 172.17.0.6:5672", "172.17.0.1:39822 -> 172.17.0.6:5672"]
+    assert any("user_provided_name" in c.args[0] for c in run.call_args_list)
+
+
 def test_consumer_connections_joins_channel_and_connection() -> None:
     run = _ctl_run(
         [{"queue_name": "q1", "channel_pid": "ch1", "consumer_tag": "t1"}, {"queue_name": "q1", "channel_pid": "ch2", "consumer_tag": "t2"}],

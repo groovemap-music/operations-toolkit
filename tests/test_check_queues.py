@@ -76,6 +76,17 @@ def test_consumer_lookup_unavailable_is_reported(capsys) -> None:
     out = capsys.readouterr().out
     assert "Consumer Details:" in out
     assert "Unavailable" in out
+    assert "RABBITMQ_CONTAINER" in out
+    assert "'groovemap-rabbitmq'" in out
+
+
+def test_consumer_lookup_unavailable_names_the_container_tried(capsys, monkeypatch) -> None:
+    monkeypatch.setenv("RABBITMQ_CONTAINER", "my-broker")
+    name = "groovemap-discogs-graphinator-artists"
+    _check([_queue(name, consumers=1)], [_queue(name, consumers=1)], connections=None)
+    out = capsys.readouterr().out
+    assert "'my-broker'" in out
+    assert "Set RABBITMQ_CONTAINER" in out
 
 
 def test_no_consumer_queues(capsys) -> None:
