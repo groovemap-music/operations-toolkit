@@ -7,7 +7,7 @@ setup:
     just hygiene --fetch
     uv sync --dev --frozen
 
-check: format-check lint typecheck coverage contract-check public-boundary-check automation-check build install-check license-check secret-scan bump-preview (hygiene "--base" "origin/main")
+check: format-check lint typecheck coverage contract-check public-boundary-check automation-check build install-check license-check secret-scan bump-preview (hygiene "--optional" "--base" "origin/main")
 
 # Stateful locally: rewrites formatting in tracked source files; never contacts a deployment.
 format:
@@ -52,10 +52,16 @@ secret-scan:
     gitleaks dir . --redact --no-banner
 
 # CI's required publication-hygiene step, at the revision this repository pins reusable-ci.yml to.
+# `--optional` (what `check` passes) skips with a warning when the script is not fetched, except under CI.
 hygiene *args:
     #!/usr/bin/env bash
     set -euo pipefail
     set -- {{args}}
+    optional=false
+    if [[ "${1:-}" == --optional ]]; then
+      optional=true
+      shift
+    fi
     pin="$(cat .github/workflows/*.yml | sed -nE 's#^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]*groovemap-music/automation/\.github/workflows/reusable-ci\.yml@([^[:space:]]+).*#\2#p' | sort -u)"
     if [[ ! "$pin" =~ ^[0-9a-f]{40}$ ]]; then
       echo "ERROR .github/workflows/*.yml must pin reusable-ci.yml to exactly one full commit SHA" >&2
@@ -76,6 +82,12 @@ hygiene *args:
       exit 0
     fi
     if [[ ! -s "$script" ]]; then
+      under_ci=true
+      case "${CI:-}" in "" | false | 0) under_ci=false ;; esac
+      if [[ "$optional" == true && "$under_ci" == false ]]; then
+        echo "WARNING publication hygiene for $pin is not fetched, so this local check skipped it; CI requires it. Run: just hygiene --fetch" >&2
+        exit 0
+      fi
       echo "ERROR publication hygiene for $pin is not fetched; run: just hygiene --fetch" >&2
       exit 2
     fi
