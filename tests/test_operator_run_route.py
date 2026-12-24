@@ -69,3 +69,4 @@ def test_command_reference_names_the_marks_a_peek_leaves() -> None:
     assert "redelivered" in section
     assert "x-acquired-count" in section
     assert "delivery-limit" in section
+    assert "x-delivery-count" in section

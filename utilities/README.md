@@ -111,14 +111,24 @@ delivery with `basic_nack`, and then reports required/optional field shape.
   failed" will misread it. On a quorum queue, RabbitMQ 4.4.0 also showed the head message with
   an `x-acquired-count` header that had grown (25 after repeated peeks), so peeks are counted
   there too. The delivery order can change as well.
-- Whether repeated peeks push a message toward a quorum queue's `delivery-limit`, and so toward
-  dead-lettering or dropping, was not verified against RabbitMQ's documentation or a broker;
-  assume it can. Do not peek a production queue that has a `delivery-limit`, or whose consumers
-  act on `redelivered` or `x-acquired-count`, unless that is acceptable. The code cannot avoid
-  this: `basic_get` followed by `basic_nack(requeue=True)` is the only way this command reads a
-  body without consuming it, and AMQP 0-9-1 has no non-destructive read. A queue-browse that
-  leaves no mark would need a different mechanism (for example a stream queue) and is out of
-  scope here.
+- Quorum queues, RabbitMQ 4.3 and later (per RabbitMQ's
+  [quorum queues](https://www.rabbitmq.com/docs/quorum-queues),
+  [negative acknowledgements](https://www.rabbitmq.com/docs/nack) and
+  [consumer acknowledgements](https://www.rabbitmq.com/docs/confirms) pages): `basic.nack` with
+  requeue increments only `x-acquired-count`, never `x-delivery-count`, and the `delivery-limit`
+  (default 20) is based on the delivery count. Repeated completed peeks therefore cannot by
+  themselves push a message to its delivery limit or dead-letter it, which matches the observed
+  `x-acquired-count` of 25 with the message still queued. On RabbitMQ 4.0 to 4.2 the counting
+  rules differed; these facts are not claimed there.
+- Exception: if a peek dies or its channel or connection closes before the `basic_nack` (a crash,
+  Ctrl-C, a network drop), the broker redelivers the message as a failed delivery. That
+  increments `x-delivery-count` and does count toward the `delivery-limit`.
+- Every peek still sets `redelivered=True` for the next consumer. Do not peek a production queue
+  whose consumers act on `redelivered` or `x-acquired-count`, or when an interrupted peek is
+  unacceptable. The code cannot avoid this: `basic_get` followed by `basic_nack(requeue=True)` is
+  the only way this command reads a body without consuming it, and AMQP 0-9-1 has no
+  non-destructive read. A mark-free browse would need a different mechanism (for example a
+  stream queue) and is out of scope here.
 
 ```bash
 uv run --project "$toolkit" groovemap-debug-message releases graphinator
