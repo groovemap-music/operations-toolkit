@@ -1,1 +1,1 @@
-"""Tests for the monitoring utilities in utilities/."""
+"""Tests for the monitoring utilities in groovemap_operations/."""

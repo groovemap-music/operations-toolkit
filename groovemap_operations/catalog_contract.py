@@ -11,7 +11,7 @@ into `contracts/catalog-events/v1/discogs/` and `contracts/catalog-events/v1/mus
 This module is the toolkit's hand-authored adapter, not a generated binding. Every utility
 that needs an AMQP identifier imports it from here rather than reaching into a promoted
 producer binding: the promoted bindings ship under `contracts/`, outside the installed
-`utilities` wheel, and each exposes only `exchange_name(entity)` and
+`groovemap_operations` wheel, and each exposes only `exchange_name(entity)` and
 `queue_name(consumer, entity)` for its own source with no dead-letter helpers. The adapter
 therefore composes both sources under one import and reconstructs
 `dead_letter_exchange_name` / `dead_letter_queue_name` from the same `.dlx` / `.dlq`

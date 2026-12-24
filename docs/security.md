@@ -29,7 +29,7 @@ stateful: it gets one delivery and requeues it before parsing, retaining the bod
 changing delivery order, and marking the message `redelivered=True` and, on quorum queues, raising
 its `x-acquired-count` header (on RabbitMQ 4.3+ completed peeks do not count toward the quorum `delivery-limit`, but a peek
 interrupted before its nack is a failed delivery and does; see the
-[command reference](../utilities/README.md)). Avoid it on production queues whose consumers act on those marks. None of the six commands purges a queue, acknowledges a delivery,
+[command reference](../groovemap_operations/README.md)). Avoid it on production queues whose consumers act on those marks. None of the six commands purges a queue, acknowledges a delivery,
 changes a database, restarts a service, or edits deployment configuration.
 
 ## Repository checks

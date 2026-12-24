@@ -6,9 +6,9 @@ import time
 
 import requests
 
-from utilities import queue_metrics
-from utilities._cli import build_parser
-from utilities._transport import describe_error
+from groovemap_operations import queue_metrics
+from groovemap_operations._cli import build_parser
+from groovemap_operations._transport import describe_error
 
 
 def _format_rate(rate: float | None) -> str:

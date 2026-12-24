@@ -7,16 +7,16 @@ from unittest.mock import patch
 
 import pytest
 
-from utilities import _cli
+from groovemap_operations import _cli
 
 
 COMMANDS = {
-    "groovemap-check-errors": "utilities.check_errors",
-    "groovemap-check-queues": "utilities.check_queues",
-    "groovemap-debug-message": "utilities.debug_message",
-    "groovemap-healthcheck": "utilities.healthcheck",
-    "groovemap-monitor-queues": "utilities.monitor_queues",
-    "groovemap-system-monitor": "utilities.system_monitor",
+    "groovemap-check-errors": "groovemap_operations.check_errors",
+    "groovemap-check-queues": "groovemap_operations.check_queues",
+    "groovemap-debug-message": "groovemap_operations.debug_message",
+    "groovemap-healthcheck": "groovemap_operations.healthcheck",
+    "groovemap-monitor-queues": "groovemap_operations.monitor_queues",
+    "groovemap-system-monitor": "groovemap_operations.system_monitor",
 }
 
 
@@ -52,16 +52,16 @@ def test_version_prints_the_command_name_and_package_version(
 @pytest.mark.parametrize(
     ("command", "module", "args"),
     [
-        ("groovemap-check-errors", "utilities.check_errors", ["--help-me"]),
-        ("groovemap-check-errors", "utilities.check_errors", ["abc"]),
-        ("groovemap-check-errors", "utilities.check_errors", ["0"]),
-        ("groovemap-monitor-queues", "utilities.monitor_queues", ["abc"]),
-        ("groovemap-monitor-queues", "utilities.monitor_queues", ["-3"]),
-        ("groovemap-check-queues", "utilities.check_queues", ["extra"]),
-        ("groovemap-system-monitor", "utilities.system_monitor", ["extra"]),
-        ("groovemap-healthcheck", "utilities.healthcheck", []),
-        ("groovemap-healthcheck", "utilities.healthcheck", ["a", "b"]),
-        ("groovemap-debug-message", "utilities.debug_message", ["--bogus"]),
+        ("groovemap-check-errors", "groovemap_operations.check_errors", ["--help-me"]),
+        ("groovemap-check-errors", "groovemap_operations.check_errors", ["abc"]),
+        ("groovemap-check-errors", "groovemap_operations.check_errors", ["0"]),
+        ("groovemap-monitor-queues", "groovemap_operations.monitor_queues", ["abc"]),
+        ("groovemap-monitor-queues", "groovemap_operations.monitor_queues", ["-3"]),
+        ("groovemap-check-queues", "groovemap_operations.check_queues", ["extra"]),
+        ("groovemap-system-monitor", "groovemap_operations.system_monitor", ["extra"]),
+        ("groovemap-healthcheck", "groovemap_operations.healthcheck", []),
+        ("groovemap-healthcheck", "groovemap_operations.healthcheck", ["a", "b"]),
+        ("groovemap-debug-message", "groovemap_operations.debug_message", ["--bogus"]),
     ],
 )
 def test_bad_arguments_are_a_usage_error_not_a_traceback_or_a_run(

@@ -25,7 +25,7 @@ OPERATOR_RECIPES = {
     "monitor-queues": ("groovemap-monitor-queues", ["10"]),
     "system-monitor": ("groovemap-system-monitor", []),
 }
-DOCUMENTS = [REPOSITORY / "README.md", REPOSITORY / "utilities" / "README.md", *sorted((REPOSITORY / "docs").glob("*.md"))]
+DOCUMENTS = [REPOSITORY / "README.md", REPOSITORY / "groovemap_operations" / "README.md", *sorted((REPOSITORY / "docs").glob("*.md"))]
 STUB_UV = """#!/usr/bin/env bash
 printf '%s\\n' "$PWD" "$@" > "$UV_STUB_LOG"
 """
@@ -64,7 +64,7 @@ def test_documented_commands_name_the_checkout_explicitly(document: Path) -> Non
 
 
 def test_command_reference_names_the_marks_a_peek_leaves() -> None:
-    reference = (REPOSITORY / "utilities" / "README.md").read_text()
+    reference = (REPOSITORY / "groovemap_operations" / "README.md").read_text()
     section = reference.split("## `groovemap-debug-message", 1)[1].split("\n## ", 1)[0]
     assert "redelivered" in section
     assert "x-acquired-count" in section

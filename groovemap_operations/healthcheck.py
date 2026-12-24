@@ -7,7 +7,7 @@ from pathlib import Path
 
 import psutil
 
-from utilities._cli import build_parser
+from groovemap_operations._cli import build_parser
 
 
 def _excluded_pids() -> set[int]:

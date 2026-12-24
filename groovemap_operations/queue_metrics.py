@@ -17,8 +17,8 @@ from urllib.parse import urlsplit
 
 import requests
 
-from utilities._transport import docker_exec_output, rabbitmq_detailed_metrics
-from utilities.catalog_contract import DISCOGS_EXCHANGE_PREFIX, MUSICBRAINZ_EXCHANGE_PREFIX
+from groovemap_operations._transport import docker_exec_output, rabbitmq_detailed_metrics
+from groovemap_operations.catalog_contract import DISCOGS_EXCHANGE_PREFIX, MUSICBRAINZ_EXCHANGE_PREFIX
 
 
 DEFAULT_PROMETHEUS_URL = "http://localhost:15692"

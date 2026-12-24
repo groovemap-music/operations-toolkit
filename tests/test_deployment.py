@@ -1,4 +1,4 @@
-"""Tests for utilities/_deployment.py — the deployment's names and addresses come from the environment.
+"""Tests for groovemap_operations/_deployment.py — the deployment's names and addresses come from the environment.
 
 The defaults are the reference deployment's; every one of them can be overridden, so the
 toolkit is not tied to the Docker host or to fixed container and service names.
@@ -8,8 +8,8 @@ from __future__ import annotations
 
 import pytest
 
-from utilities import _deployment
-from utilities._deployment import AmqpEndpoint, ConfigurationError
+from groovemap_operations import _deployment
+from groovemap_operations._deployment import AmqpEndpoint, ConfigurationError
 
 
 def test_defaults_are_the_reference_deployment() -> None:

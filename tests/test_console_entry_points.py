@@ -2,16 +2,16 @@
 
 from importlib.metadata import distribution
 
-from utilities import catalog_contract, secrets
+from groovemap_operations import catalog_contract, secrets
 
 
 EXPECTED_COMMANDS = {
-    "groovemap-check-errors": "utilities.check_errors:main",
-    "groovemap-check-queues": "utilities.check_queues:main",
-    "groovemap-debug-message": "utilities.debug_message:main",
-    "groovemap-healthcheck": "utilities.healthcheck:main",
-    "groovemap-monitor-queues": "utilities.monitor_queues:main",
-    "groovemap-system-monitor": "utilities.system_monitor:main",
+    "groovemap-check-errors": "groovemap_operations.check_errors:main",
+    "groovemap-check-queues": "groovemap_operations.check_queues:main",
+    "groovemap-debug-message": "groovemap_operations.debug_message:main",
+    "groovemap-healthcheck": "groovemap_operations.healthcheck:main",
+    "groovemap-monitor-queues": "groovemap_operations.monitor_queues:main",
+    "groovemap-system-monitor": "groovemap_operations.system_monitor:main",
 }
 CATALOG_FUNCTIONS = {
     "dead_letter_exchange_name",

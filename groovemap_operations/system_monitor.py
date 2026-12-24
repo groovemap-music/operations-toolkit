@@ -9,12 +9,12 @@ from typing import TYPE_CHECKING, Any
 
 import requests
 
-from utilities import queue_metrics
-from utilities._cli import build_parser
-from utilities._deployment import ConfigurationError, log_services, neo4j_container, postgres_container
-from utilities._transport import DockerUnavailableError, ObservationError, command_failure, docker_compose_output, docker_run
-from utilities.catalog_contract import DISCOGS_EXCHANGE_PREFIX, MUSICBRAINZ_EXCHANGE_PREFIX
-from utilities.secrets import get_secret, redact_secrets
+from groovemap_operations import queue_metrics
+from groovemap_operations._cli import build_parser
+from groovemap_operations._deployment import ConfigurationError, log_services, neo4j_container, postgres_container
+from groovemap_operations._transport import DockerUnavailableError, ObservationError, command_failure, docker_compose_output, docker_run
+from groovemap_operations.catalog_contract import DISCOGS_EXCHANGE_PREFIX, MUSICBRAINZ_EXCHANGE_PREFIX
+from groovemap_operations.secrets import get_secret, redact_secrets
 
 
 if TYPE_CHECKING:

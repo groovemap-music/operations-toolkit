@@ -5,8 +5,8 @@ from typing import Any
 
 import requests
 
-from utilities import queue_metrics
-from utilities._cli import build_parser, positive_int
+from groovemap_operations import queue_metrics
+from groovemap_operations._cli import build_parser, positive_int
 
 
 def get_queue_stats(base_url: str | None = None) -> list[dict[str, Any]] | None:

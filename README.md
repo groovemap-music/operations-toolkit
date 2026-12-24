@@ -56,7 +56,7 @@ Docker Compose reports `no configuration file provided`.
 | `groovemap-healthcheck` | Report whether a matching process is present. |
 | `groovemap-system-monitor` | Combine container, queue, graph, relational, and log observations. |
 
-The [command reference](utilities/README.md) documents arguments, data access, output, and
+The [command reference](groovemap_operations/README.md) documents arguments, data access, output, and
 failure behavior for every command. The [public Python API](docs/python-api.md) defines the
 smaller reusable library surface; other module functions are command implementation details.
 
@@ -96,7 +96,7 @@ requests from maintainers and Dependabot use the same actor-independent `require
 therefore the same coverage floor.
 
 Running bare `just` lists those recipes plus the six operator wrappers documented in the
-[command reference](utilities/README.md): `just check-errors`, `just check-queues`,
+[command reference](groovemap_operations/README.md): `just check-errors`, `just check-queues`,
 `just monitor-queues`, `just healthcheck`, and `just system-monitor` are observational;
 `just debug-message` performs the documented get-and-requeue operation. Unlike the other
 recipes, these six run in the directory `just` is invoked from; see [Quick start](#quick-start).
