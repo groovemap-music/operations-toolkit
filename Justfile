@@ -126,7 +126,9 @@ check-errors *args:
 check-queues:
     uv run --project {{quote(justfile_directory())}} groovemap-check-queues
 
-# Stateful broker peek: immediately requeues one delivery and may change delivery order.
+# Stateful broker peek: requeues one delivery, which may change delivery order, sets redelivered=True and
+# raises x-acquired-count on quorum queues. On RabbitMQ 4.3+ a completed peek does not count toward
+# delivery-limit, but one interrupted before its nack does. Avoid on production queues.
 [no-cd]
 debug-message *args:
     uv run --project {{quote(justfile_directory())}} groovemap-debug-message {{args}}
