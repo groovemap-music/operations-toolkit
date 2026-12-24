@@ -54,7 +54,7 @@ when none match.
 - A `RABBITMQ_SAMPLE_INTERVAL` that is not a number of seconds from 1 to 3600 is reported on
   stderr in one line, with exit status 2, before the broker is contacted.
 - Connection names come from `docker exec <container> rabbitmqctl` (`list_consumers` joined with
-  `list_channels` and `list_connections`), verified on RabbitMQ 4.4.0 with
+  `list_channels` and `list_connections`; a connection shows the name its client set, the address pair only when it set none), verified on RabbitMQ 4.4.0 with
   `management_agent.disable_metrics_collector = true`. If that lookup fails, the rest of the
   report is still printed and the consumer details say they are unavailable.
 - A rate is `n/a` when a counter decreased between samples (broker restart or queue recreated).

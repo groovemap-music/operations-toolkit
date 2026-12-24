@@ -70,7 +70,11 @@ def check_rabbitmq_queues(interval: float | None = None) -> int:
             if consumers > 0:
                 print("  Consumer Details:")
                 if connections is None:
-                    print("    Unavailable: could not read consumers from the broker container")
+                    container = queue_metrics.broker_container()
+                    print(
+                        f"    Unavailable: could not read consumers from broker container '{container}' "
+                        "(docker exec rabbitmqctl failed). Set RABBITMQ_CONTAINER to the broker's container name.",
+                    )
                     continue
                 for consumer in connections.get(name, []):
                     print(f"    - Tag: {consumer['consumer_tag']}")

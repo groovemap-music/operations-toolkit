@@ -224,18 +224,21 @@ def consumer_connections(
     """Map queue name to its consumers' tags and connection names, or None if unavailable.
 
     Joins ``list_consumers`` (queue, channel pid, tag) with ``list_channels`` (channel pid,
-    connection pid) and ``list_connections`` (connection pid, name). All three read broker
-    state directly and need no credentials.
+    connection pid) and ``list_connections`` (connection pid, ``user_provided_name``, address
+    ``name``). All three read broker state directly and need no credentials. A connection's
+    ``connection_name`` is the name its client set (``user_provided_name``), or the address pair
+    only when the client set none.
     """
     container = container or broker_container()
     try:
         consumers = _ctl_json(run, container, "list_consumers", "queue_name", "channel_pid", "consumer_tag")
         channels = _ctl_json(run, container, "list_channels", "pid", "connection")
-        connections = _ctl_json(run, container, "list_connections", "pid", "name")
+        connections = _ctl_json(run, container, "list_connections", "pid", "user_provided_name", "name")
     except subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError, ValueError, KeyError, TypeError:
         return None
     connection_of_channel = {row["pid"]: row["connection"] for row in channels}
-    name_of_connection = {row["pid"]: row["name"] for row in connections}
+    # rabbitmqctl reports an unset user_provided_name as null, an empty string or a missing key.
+    name_of_connection = {row["pid"]: str(row.get("user_provided_name") or "").strip() or row["name"] for row in connections}
     result: dict[str, list[dict[str, str]]] = {}
     for row in consumers:
         connection = connection_of_channel.get(row["channel_pid"], "")
