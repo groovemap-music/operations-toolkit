@@ -70,6 +70,12 @@ def test_substring_flag_keeps_the_old_behaviour() -> None:
     assert _check("zzzz", ["tail", "-f", "graphinator.log"], substring=True) is None
 
 
+def test_substring_match_never_prints_the_argument_value() -> None:
+    found = _check("hunter2", ["psql", "--password=hunter2-secret-value"], substring=True)
+    assert found == "pid 4242: argument 1 of 'psql' contains 'hunter2'"
+    assert "secret-value" not in found
+
+
 def test_check_process_found() -> None:
     with (
         patch.object(healthcheck, "_excluded_pids", return_value=set()),

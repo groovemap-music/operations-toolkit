@@ -40,9 +40,10 @@ def _match_reason(name: str, proc_name: str, cmdline: list[str], substring: bool
     ``substring`` restores the old behaviour: NAME anywhere in any argument.
     """
     if substring:
-        for arg in cmdline:
+        # Report the position, never the argument itself: command lines can carry secrets.
+        for index, arg in enumerate(cmdline):
             if name in arg:
-                return f"argument {arg!r} contains {name!r}"
+                return f"argument {index} of {Path(cmdline[0]).name!r} contains {name!r}"
         return None
     if cmdline and Path(cmdline[0]).name == name:
         return f"executable {Path(cmdline[0]).name!r}"
