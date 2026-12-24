@@ -86,7 +86,7 @@ maintenance recipes are:
 | `just check` | Run every credential-free validation capability above. |
 | `just audit` | Run the separate, network-backed vulnerability audit. |
 | `just format` | Rewrite tracked Python formatting and apply safe Ruff fixes locally. |
-| `just bump` | Update local version files, changelog, and lock data without committing, tagging, or publishing. |
+| `just bump` | Update local version files, changelog, and lock data without committing, tagging, or publishing. The changelog starts at the extraction commit; see [Release compliance](docs/release-compliance.md#first-release-and-the-changelog-start). |
 | `just release-dry-run` | Run `check`, a full-history `just hygiene --history` scan, then build checksums, an SBOM, notices, and exact-source provenance without publishing. |
 | `just history-rehearsal SOURCE OUTPUT` | Create private backup and sanitized-history evidence; never change a remote. |
 

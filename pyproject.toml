@@ -137,3 +137,4 @@ tag_format = "v$version"
 annotated_tag = true
 update_changelog_on_bump = true
 changelog_file = "CHANGELOG.md"
+changelog_start_rev = "15be6ff42338d0895ef2f4b6c55b661a6da2f0e8"
