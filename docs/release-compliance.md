@@ -30,3 +30,23 @@ and workflow action pins; no Renovate workflow is active. Pushing a `v*` tag sta
 Publication remains a separate infrastructure decision. A reviewed green commit, successful
 hosted CI, a backed-up source-history rehearsal, and explicit operator approval are required before
 any history cutover or visibility change. Release tags and packages require their own approval.
+
+## First release and the changelog start
+
+The repository has no tag, so Commitizen would otherwise build the first changelog from the whole
+inherited monorepo history. `changelog_start_rev` in `pyproject.toml` bounds it to the extraction
+commit, `15be6ff42338d0895ef2f4b6c55b661a6da2f0e8` (`feat: establish operations toolkit
+repository`): `just bump-preview` and `just bump` list only changes made after it, and
+`tests/test_changelog_start.py` fails if an older commit appears.
+
+At the first release, the operator tags that commit `v0.1.0`, which records the version the
+project files already declare:
+
+```sh
+git tag -a v0.1.0 15be6ff42338d0895ef2f4b6c55b661a6da2f0e8
+```
+
+Tagging is a release step and needs operator approval; no tool here creates the tag. After that
+tag exists, remove `changelog_start_rev` (Commitizen then starts from the latest tag). If the
+history cutover rewrites commits, update the SHA here and in `pyproject.toml` to the rewritten
+extraction commit before tagging.
