@@ -1,4 +1,4 @@
-"""Tests for utilities/monitor_queues.py — the real-time queue monitor."""
+"""Tests for groovemap_operations/monitor_queues.py — the real-time queue monitor."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import requests
 
-from utilities import monitor_queues
+from groovemap_operations import monitor_queues
 
 
 def _q(name: str, ready: int, unacked: int, total: int, *, acked: int = 0, published: int = 0) -> dict:
@@ -116,7 +116,7 @@ def test_monitor_queues_empty_list_is_not_a_fetch_failure(capsys) -> None:
 
 
 def test_main_passes_interval_argument(monkeypatch) -> None:
-    monkeypatch.setattr(monitor_queues.sys, "argv", ["groovemap-monitor-queues", "10"])
+    monkeypatch.setattr("sys.argv", ["groovemap-monitor-queues", "10"])
     with patch.object(monitor_queues, "monitor_queues") as monitor:
         monitor_queues.main()
     monitor.assert_called_once_with(10)

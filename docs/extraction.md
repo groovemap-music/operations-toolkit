@@ -17,7 +17,7 @@ Each contract and generated Python binding is copied byte-for-byte from its reco
 revision. The source record is authoritative for the repository, revision, paths, and SHA-256
 digests. `just contract-check` verifies those digests and the producer-specific ownership and
 consumer sets. Shared interpretation remains hand-authored in
-[`utilities/catalog_contract.py`](../utilities/catalog_contract.py); do not edit a generated
+[`groovemap_operations/catalog_contract.py`](../groovemap_operations/catalog_contract.py); do not edit a generated
 binding to add cross-producer behavior.
 
 No source repository was rewritten or deleted as part of the extraction. Workstation paths,

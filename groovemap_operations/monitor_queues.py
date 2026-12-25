@@ -1,12 +1,18 @@
 #!/usr/bin/env python3
 
-import sys
 import time
 from typing import Any
 
 import requests
 
-from utilities import queue_metrics
+from groovemap_operations import queue_metrics
+from groovemap_operations._cli import bounded_int, build_parser
+from groovemap_operations._terminal import clear_screen, highlight
+
+
+# One day: a longer refresh is no longer monitoring, and time.sleep raises OverflowError for an
+# interval above ~292 years.
+MAX_INTERVAL = 86_400
 
 
 def get_queue_stats(base_url: str | None = None) -> list[dict[str, Any]] | None:
@@ -44,7 +50,7 @@ def monitor_queues(interval: int = 5) -> None:
                 time.sleep(interval)
                 continue
 
-            print("\033[2J\033[H")
+            print(clear_screen(), end="")
             print(f"RabbitMQ Queue Monitor - {time.strftime('%Y-%m-%d %H:%M:%S')}")
             print("-" * 80)
             if not queues:
@@ -70,7 +76,7 @@ def monitor_queues(interval: int = 5) -> None:
                 line = f"{name:<50} {ready:<10} {unacked:<10} {total:<10} {publish:<8} {ack:<8}"
 
                 if unacked > 0:
-                    print(f"\033[93m{line}\033[0m")
+                    print(highlight(line))
                 else:
                     print(line)
 
@@ -85,8 +91,11 @@ def monitor_queues(interval: int = 5) -> None:
 
 def main() -> None:
     """Run the queue monitor CLI."""
-    interval = int(sys.argv[1]) if len(sys.argv) > 1 else 5
-    monitor_queues(interval)
+    parser = build_parser("groovemap-monitor-queues", "Watch RabbitMQ queue depths and rates until interrupted.")
+    parser.add_argument(
+        "interval", nargs="?", type=bounded_int(MAX_INTERVAL), default=5, help=f"seconds between samples, 1 to {MAX_INTERVAL} (default: 5)"
+    )
+    monitor_queues(parser.parse_args().interval)
 
 
 if __name__ == "__main__":

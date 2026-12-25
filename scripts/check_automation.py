@@ -125,7 +125,7 @@ def validate_coverage_policy() -> None:
     project = loads((ROOT / "pyproject.toml").read_text())
     coverage_run = project["tool"]["coverage"]["run"]
     coverage_report = project["tool"]["coverage"]["report"]
-    assert coverage_run["source"] == ["utilities"], "every utility module must remain in the measured package"
+    assert coverage_run["source"] == ["groovemap_operations"], "every utility module must remain in the measured package"
     assert coverage_run["omit"] == ["*/tests/*", "*/__init__.py"], "coverage omissions must stay limited to tests and package markers"
     assert coverage_report["precision"] == 2
     assert coverage_report["fail_under"] == COVERAGE_FLOOR

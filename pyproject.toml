@@ -19,18 +19,18 @@ classifiers = [
 license = "MIT"
 license-files = ["LICENSE"]
 dependencies = [
-    "pika>=1.4.4",
-    "psutil>=7.2.2",
-    "requests>=2.34.2",
+    "pika>=1.5,<1.6",
+    "psutil>=7.2.2,<8",
+    "requests>=2.34.2,<3",
 ]
 
 [project.scripts]
-groovemap-check-errors = "utilities.check_errors:main"
-groovemap-check-queues = "utilities.check_queues:check_rabbitmq_queues"
-groovemap-debug-message = "utilities.debug_message:main"
-groovemap-healthcheck = "utilities.healthcheck:main"
-groovemap-monitor-queues = "utilities.monitor_queues:main"
-groovemap-system-monitor = "utilities.system_monitor:monitor_system"
+groovemap-check-errors = "groovemap_operations.check_errors:main"
+groovemap-check-queues = "groovemap_operations.check_queues:main"
+groovemap-debug-message = "groovemap_operations.debug_message:main"
+groovemap-healthcheck = "groovemap_operations.healthcheck:main"
+groovemap-monitor-queues = "groovemap_operations.monitor_queues:main"
+groovemap-system-monitor = "groovemap_operations.system_monitor:main"
 
 [project.urls]
 Homepage = "https://groovemap.music"
@@ -56,7 +56,7 @@ dev = [
 ]
 
 [tool.hatch.build.targets.wheel]
-packages = ["utilities"]
+packages = ["groovemap_operations"]
 
 [tool.uv]
 exclude-newer = "7 days"
@@ -73,12 +73,12 @@ select = ["ARG", "B", "C4", "E", "F", "I", "PLC", "PTH", "RUF", "S", "SIM", "T20
 ignore = ["B008", "C901", "E501", "S101"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["utilities"]
+known-first-party = ["groovemap_operations"]
 lines-after-imports = 2
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**/*.py" = ["PLC", "S105", "T201"]
-"utilities/*.py" = ["T201"]
+"groovemap_operations/*.py" = ["T201"]
 "scripts/*.py" = ["S108", "T201"]
 
 [tool.mypy]
@@ -94,7 +94,7 @@ warn_unused_ignores = true
 warn_no_return = true
 warn_unreachable = true
 strict_equality = true
-packages = ["utilities"]
+packages = ["groovemap_operations"]
 
 [[tool.mypy.overrides]]
 module = ["pika.*"]
@@ -114,7 +114,7 @@ markers = [
 ]
 
 [tool.coverage.run]
-source = ["utilities"]
+source = ["groovemap_operations"]
 omit = ["*/tests/*", "*/__init__.py"]
 
 [tool.coverage.report]
@@ -137,3 +137,4 @@ tag_format = "v$version"
 annotated_tag = true
 update_changelog_on_bump = true
 changelog_file = "CHANGELOG.md"
+changelog_start_rev = "15be6ff42338d0895ef2f4b6c55b661a6da2f0e8"

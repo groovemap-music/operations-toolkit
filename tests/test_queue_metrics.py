@@ -1,4 +1,4 @@
-"""Tests for utilities/queue_metrics.py — /metrics/detailed parsing, rates, consumer join."""
+"""Tests for groovemap_operations/queue_metrics.py — /metrics/detailed parsing, rates, consumer join."""
 
 from __future__ import annotations
 
@@ -10,7 +10,8 @@ from unittest.mock import MagicMock
 import pytest
 import requests
 
-from utilities import queue_metrics
+from groovemap_operations import queue_metrics
+from groovemap_operations._deployment import ConfigurationError
 
 
 FIXTURE = Path(__file__).parent / "fixtures" / "rabbitmq_detailed_metrics_4.4.0.prom"
@@ -134,13 +135,37 @@ def test_environment_configuration(monkeypatch: pytest.MonkeyPatch) -> None:
     assert queue_metrics.prometheus_url() == "http://rmq:15692"
     assert queue_metrics.sample_interval() == 2.5
     assert queue_metrics.broker_container() == "rmq"
-    for bad in ("abc", "0", "-3"):
-        monkeypatch.setenv("RABBITMQ_SAMPLE_INTERVAL", bad)
-        assert queue_metrics.sample_interval() == 5.0
 
 
 def test_display_endpoint_drops_credentials_and_path() -> None:
     assert queue_metrics.display_endpoint("https://user:secret@rmq.example.test:15692/x?t=1") == "https://rmq.example.test:15692"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "observer:FAKE-pw-not-real@rabbit.example.test",  # no scheme: "observer" parses as one
+        "rabbit.example.test:15692",
+        "http://observer:FAKE-pw-not-real@rabbit.example.test:notaport",
+        "http://observer:FAKE-pw-not-real@[::1",
+        "",
+    ],
+)
+def test_display_endpoint_never_raises_or_echoes_unparseable_url(url: str) -> None:
+    assert queue_metrics.display_endpoint(url) == queue_metrics.INVALID_ENDPOINT
+
+
+@pytest.mark.parametrize(
+    ("url", "text", "expected"),
+    [
+        ("http://u:FAKE-pw@h.example.test", "GET http://u:FAKE-pw@h.example.test/x", "GET http://h.example.test/x"),
+        ("http://u:FAKE-pw@h.example.test", "pw is FAKE-pw", "pw is ***"),
+        ("http://h.example.test", "plain http://h.example.test", "plain http://h.example.test"),
+        ("http://u:FAKE-pw@[::1", "GET http://u:FAKE-pw@[::1/x", f"GET {queue_metrics.INVALID_ENDPOINT}/x"),
+    ],
+)
+def test_redact_url_credentials(url: str, text: str, expected: str) -> None:
+    assert queue_metrics.redact_url_credentials(text, url) == expected
 
 
 def _ctl_run(consumers: list[dict], channels: list[dict], connections: list[dict]) -> MagicMock:
@@ -152,6 +177,25 @@ def _ctl_run(consumers: list[dict], channels: list[dict], connections: list[dict
         return result
 
     return MagicMock(side_effect=run)
+
+
+def test_consumer_connections_prefers_the_name_the_client_set() -> None:
+    run = _ctl_run(
+        [
+            {"queue_name": "q1", "channel_pid": "ch1", "consumer_tag": "t1"},
+            {"queue_name": "q1", "channel_pid": "ch2", "consumer_tag": "t2"},
+            {"queue_name": "q1", "channel_pid": "ch3", "consumer_tag": "t3"},
+        ],
+        [{"pid": "ch1", "connection": "c1"}, {"pid": "ch2", "connection": "c2"}, {"pid": "ch3", "connection": "c3"}],
+        [
+            {"pid": "c1", "user_provided_name": "judge-fake-graphinator", "name": "172.17.0.1:39820 -> 172.17.0.6:5672"},
+            {"pid": "c2", "user_provided_name": None, "name": "172.17.0.1:39821 -> 172.17.0.6:5672"},
+            {"pid": "c3", "name": "172.17.0.1:39822 -> 172.17.0.6:5672"},
+        ],
+    )
+    names = [c["connection_name"] for c in queue_metrics.consumer_connections("rmq", run=run)["q1"]]
+    assert names == ["judge-fake-graphinator", "172.17.0.1:39821 -> 172.17.0.6:5672", "172.17.0.1:39822 -> 172.17.0.6:5672"]
+    assert any("user_provided_name" in c.args[0] for c in run.call_args_list)
 
 
 def test_consumer_connections_joins_channel_and_connection() -> None:
@@ -188,3 +232,46 @@ def test_consumer_connections_bad_output_is_unavailable() -> None:
     result = MagicMock()
     result.stdout = "not json"
     assert queue_metrics.consumer_connections("rmq", run=MagicMock(return_value=result)) is None
+
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        (
+            requests.ConnectionError("http://observer:FAKE-pw@rmq.example.test:15692 refused"),
+            "could not connect to http://rmq.example.test:15692 (ConnectionError)",
+        ),
+        (
+            requests.ConnectTimeout("http://observer:FAKE-pw@rmq.example.test:15692"),
+            "could not connect to http://rmq.example.test:15692 (ConnectTimeout)",
+        ),
+        (requests.ReadTimeout("http://observer:FAKE-pw@rmq.example.test:15692"), "request to http://rmq.example.test:15692 failed (ReadTimeout)"),
+        (requests.HTTPError(), "HTTP unknown from http://rmq.example.test:15692"),
+    ],
+)
+def test_describe_request_error_never_includes_the_url_text(error: requests.RequestException, expected: str) -> None:
+    description = queue_metrics.describe_request_error(error, "http://observer:FAKE-pw@rmq.example.test:15692")
+    assert description == expected
+    assert "FAKE-pw" not in description
+
+
+def test_describe_request_error_reports_the_http_status() -> None:
+    response = requests.Response()
+    response.status_code = 503
+    assert queue_metrics.describe_request_error(requests.HTTPError(response=response), "http://rmq.example.test:15692") == (
+        "HTTP 503 from http://rmq.example.test:15692"
+    )
+
+
+@pytest.mark.parametrize(("text", "seconds"), [("", 5.0), ("  ", 5.0), ("1", 1.0), (" 2.5 ", 2.5), ("3600", 3600.0)])
+def test_sample_interval_accepts_one_second_to_an_hour(text: str, seconds: float, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RABBITMQ_SAMPLE_INTERVAL", text)
+    assert queue_metrics.sample_interval() == seconds
+
+
+@pytest.mark.parametrize("text", ["abc", "0", "-1", "-3", "0.5", "3601", "nan", "inf", "-inf"])
+def test_sample_interval_rejects_what_it_cannot_sample_at(text: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """These used to become the 5-second default silently ("inf" crashed the sleep instead)."""
+    monkeypatch.setenv("RABBITMQ_SAMPLE_INTERVAL", text)
+    with pytest.raises(ConfigurationError, match=r"^RABBITMQ_SAMPLE_INTERVAL must be a number of seconds from 1 to 3600, not "):
+        queue_metrics.sample_interval()

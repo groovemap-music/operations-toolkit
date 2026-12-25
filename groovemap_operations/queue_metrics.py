@@ -9,6 +9,7 @@ joined from ``rabbitmqctl`` inside the broker container (verified on RabbitMQ 4.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import subprocess  # nosec B404
@@ -17,13 +18,18 @@ from urllib.parse import urlsplit
 
 import requests
 
-from utilities._transport import docker_exec_output, rabbitmq_detailed_metrics
-from utilities.catalog_contract import DISCOGS_EXCHANGE_PREFIX, MUSICBRAINZ_EXCHANGE_PREFIX
+from groovemap_operations._deployment import ConfigurationError
+from groovemap_operations._transport import docker_exec_output, rabbitmq_detailed_metrics
+from groovemap_operations.catalog_contract import DISCOGS_EXCHANGE_PREFIX, MUSICBRAINZ_EXCHANGE_PREFIX
 
 
 DEFAULT_PROMETHEUS_URL = "http://localhost:15692"
 DEFAULT_CONTAINER = "groovemap-rabbitmq"
 DEFAULT_SAMPLE_INTERVAL = 5.0
+# Below a second the two samples are too close for a meaningful rate; above an hour the check
+# is no longer a check.
+MIN_SAMPLE_INTERVAL = 1.0
+MAX_SAMPLE_INTERVAL = 3600.0
 
 _GAUGES = {
     "rabbitmq_detailed_queue_messages": "messages",
@@ -48,12 +54,26 @@ def broker_container() -> str:
 
 
 def sample_interval() -> float:
-    """Return the seconds between the two samples used for rates; invalid values use the default."""
-    try:
-        value = float(os.environ.get("RABBITMQ_SAMPLE_INTERVAL", DEFAULT_SAMPLE_INTERVAL))
-    except ValueError:
+    """Return the seconds between the two samples used for rates, from ``RABBITMQ_SAMPLE_INTERVAL``.
+
+    Unset or blank means the default. Anything else must be a number of seconds from
+    ``MIN_SAMPLE_INTERVAL`` to ``MAX_SAMPLE_INTERVAL``; a value outside that range, or one that is
+    not a number, raises ``ConfigurationError`` rather than quietly sampling at the default, so a
+    typo in the setting is reported instead of hidden.
+    """
+    text = os.environ.get("RABBITMQ_SAMPLE_INTERVAL", "").strip()
+    if not text:
         return DEFAULT_SAMPLE_INTERVAL
-    return value if value > 0 else DEFAULT_SAMPLE_INTERVAL
+    try:
+        value = float(text)
+    except ValueError:
+        value = math.nan
+    # NaN fails both comparisons, so "nan" is rejected along with "inf" and out-of-range numbers.
+    if not MIN_SAMPLE_INTERVAL <= value <= MAX_SAMPLE_INTERVAL:
+        raise ConfigurationError(
+            f"RABBITMQ_SAMPLE_INTERVAL must be a number of seconds from {MIN_SAMPLE_INTERVAL:g} to {MAX_SAMPLE_INTERVAL:g}, not {text!r}"
+        )
+    return value
 
 
 def queue_pattern() -> str:
@@ -62,12 +82,59 @@ def queue_pattern() -> str:
     return f"^(?:{prefixes})-"
 
 
+INVALID_ENDPOINT = "<unparseable URL>"
+
+
 def display_endpoint(url: str) -> str:
-    """Return scheme://host[:port] only, so a URL that embeds credentials is never printed."""
-    parts = urlsplit(url)
-    host = parts.hostname or "unknown"
-    port = f":{parts.port}" if parts.port else ""
-    return f"{parts.scheme}://{host}{port}"
+    """Return scheme://host[:port] only, so a URL that embeds credentials is never printed.
+
+    A URL with no parseable host (no ``scheme://``, a non-numeric port, a broken IPv6
+    literal) returns ``INVALID_ENDPOINT`` rather than any part of the input, and this never
+    raises: it runs inside error handlers, where an exception would surface the original
+    request error and the full URL with it.
+    """
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:
+        return INVALID_ENDPOINT
+    if not parts.scheme or not parts.hostname:
+        return INVALID_ENDPOINT
+    suffix = f":{port}" if port else ""
+    return f"{parts.scheme}://{parts.hostname}{suffix}"
+
+
+def redact_url_credentials(text: str, url: str) -> str:
+    """Remove the userinfo (``user:password@``) of ``url`` and its password from ``text``.
+
+    For messages that may echo a request URL, such as an unexpected exception's text.
+    """
+    try:
+        parts = urlsplit(url)
+        password = parts.password
+    except ValueError:
+        # An unparseable URL: drop it entirely rather than guess where its secret is.
+        return text.replace(url, INVALID_ENDPOINT) if url else text
+    userinfo, at, _host = parts.netloc.rpartition("@")
+    if at and userinfo:
+        text = text.replace(f"{userinfo}@", "")
+    if password:
+        text = text.replace(password, "***")
+    return text
+
+
+def describe_request_error(error: requests.RequestException, base_url: str) -> str:
+    """Describe a failed metrics request by status or error type, never by its text.
+
+    requests puts the full URL, credentials included, in its exception messages.
+    """
+    endpoint = display_endpoint(base_url)
+    if isinstance(error, requests.HTTPError):
+        status = error.response.status_code if error.response is not None else "unknown"
+        return f"HTTP {status} from {endpoint}"
+    if isinstance(error, requests.ConnectionError):
+        return f"could not connect to {endpoint} ({type(error).__name__})"
+    return f"request to {endpoint} failed ({type(error).__name__})"
 
 
 def parse_detailed_metrics(text: str) -> list[dict[str, Any]]:
@@ -157,18 +224,21 @@ def consumer_connections(
     """Map queue name to its consumers' tags and connection names, or None if unavailable.
 
     Joins ``list_consumers`` (queue, channel pid, tag) with ``list_channels`` (channel pid,
-    connection pid) and ``list_connections`` (connection pid, name). All three read broker
-    state directly and need no credentials.
+    connection pid) and ``list_connections`` (connection pid, ``user_provided_name``, address
+    ``name``). All three read broker state directly and need no credentials. A connection's
+    ``connection_name`` is the name its client set (``user_provided_name``), or the address pair
+    only when the client set none.
     """
     container = container or broker_container()
     try:
         consumers = _ctl_json(run, container, "list_consumers", "queue_name", "channel_pid", "consumer_tag")
         channels = _ctl_json(run, container, "list_channels", "pid", "connection")
-        connections = _ctl_json(run, container, "list_connections", "pid", "name")
+        connections = _ctl_json(run, container, "list_connections", "pid", "user_provided_name", "name")
     except subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError, ValueError, KeyError, TypeError:
         return None
     connection_of_channel = {row["pid"]: row["connection"] for row in channels}
-    name_of_connection = {row["pid"]: row["name"] for row in connections}
+    # rabbitmqctl reports an unset user_provided_name as null, an empty string or a missing key.
+    name_of_connection = {row["pid"]: str(row.get("user_provided_name") or "").strip() or row["name"] for row in connections}
     result: dict[str, list[dict[str, str]]] = {}
     for row in consumers:
         connection = connection_of_channel.get(row["channel_pid"], "")

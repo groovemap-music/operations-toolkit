@@ -1,13 +1,16 @@
-"""Tests for utilities/debug_message.py — the queue message peeker/analyzer."""
+"""Tests for groovemap_operations/debug_message.py — the queue message peeker/analyzer."""
 
 from __future__ import annotations
 
 import json
+import socket
 from unittest.mock import MagicMock, patch
 
+import pika.exceptions
 import pytest
+from pika.adapters.utils.connection_workflow import AMQPConnectorSocketConnectError
 
-from utilities import debug_message
+from groovemap_operations import debug_message
 
 
 def _fake_connection(body: bytes | None) -> MagicMock:
@@ -39,27 +42,40 @@ def test_get_message_returns_and_requeues() -> None:
     conn.close.assert_called_once()
 
 
-def test_get_message_requeues_before_reporting_malformed_json(capsys) -> None:
+def test_get_message_requeues_before_reporting_malformed_json() -> None:
     conn = _fake_connection(b"not-json")
-    with patch.object(debug_message.pika, "BlockingConnection", return_value=conn):
-        assert debug_message.get_message_from_queue("q", username="u", password="p") is None  # noqa: S106
+    with (
+        patch.object(debug_message.pika, "BlockingConnection", return_value=conn),
+        pytest.raises(debug_message.MessagePeekError, match=r"^message body is not JSON \(JSONDecodeError: "),
+    ):
+        debug_message.get_message_from_queue("q", username="u", password="p")  # noqa: S106
 
     channel = conn.channel.return_value
     channel.basic_nack.assert_called_once_with(delivery_tag=42, requeue=True)
     conn.close.assert_called_once()
-    assert "Error:" in capsys.readouterr().out
 
 
-def test_get_message_closes_without_nacking_a_missing_delivery_tag(capsys) -> None:
+def test_get_message_rejects_a_json_body_that_is_not_an_object() -> None:
+    conn = _fake_connection(b"[1, 2]")
+    with (
+        patch.object(debug_message.pika, "BlockingConnection", return_value=conn),
+        pytest.raises(debug_message.MessagePeekError, match="message body is a JSON list, not an object"),
+    ):
+        debug_message.get_message_from_queue("q", username="u", password="p")  # noqa: S106
+
+
+def test_get_message_closes_without_nacking_a_missing_delivery_tag() -> None:
     conn = _fake_connection(b'{"id": "1"}')
     channel = conn.channel.return_value
     channel.basic_get.return_value[0].delivery_tag = None
-    with patch.object(debug_message.pika, "BlockingConnection", return_value=conn):
-        assert debug_message.get_message_from_queue("q", username="u", password="p") is None  # noqa: S106
+    with (
+        patch.object(debug_message.pika, "BlockingConnection", return_value=conn),
+        pytest.raises(debug_message.MessagePeekError, match="missing a delivery tag"),
+    ):
+        debug_message.get_message_from_queue("q", username="u", password="p")  # noqa: S106
 
     channel.basic_nack.assert_not_called()
     conn.close.assert_called_once()
-    assert "missing a delivery tag" in capsys.readouterr().out
 
 
 def test_get_message_empty_queue() -> None:
@@ -69,10 +85,155 @@ def test_get_message_empty_queue() -> None:
     conn.close.assert_called_once()
 
 
-def test_get_message_handles_exception(capsys) -> None:
-    with patch.object(debug_message.pika, "BlockingConnection", side_effect=RuntimeError("nope")):
-        assert debug_message.get_message_from_queue("q") is None
-    assert "Error: nope" in capsys.readouterr().out
+def test_get_message_handles_exception() -> None:
+    with (
+        patch.object(debug_message.pika, "BlockingConnection", side_effect=RuntimeError("nope")),
+        pytest.raises(debug_message.MessagePeekError, match=r"^RuntimeError: nope$"),
+    ):
+        debug_message.get_message_from_queue("q")
+
+
+# The broker failures from the evidence, shaped as pika 1.5 raises them. A refused port
+# gives an AMQPConnectionError whose str() is empty; the cause is only in its args.
+_REFUSED = pika.exceptions.AMQPConnectionError(
+    AMQPConnectorSocketConnectError(ConnectionRefusedError(61, "Connection refused"), host="localhost", port=5672),
+)
+_REFUSED_TEXT = "AMQPConnectionError: AMQPConnectorSocketConnectError: ConnectionRefusedError(61, 'Connection refused') (host='localhost', port=5672)"
+_LOGIN_REFUSED = pika.exceptions.ProbableAuthenticationError(
+    pika.exceptions.ConnectionClosedByBroker(403, "ACCESS_REFUSED - Login was refused using authentication mechanism PLAIN."),
+)
+_NO_QUEUE = pika.exceptions.ChannelClosedByBroker(404, "NOT_FOUND - no queue 'groovemap-discogs-graphinator-releases' in vhost '/'")
+
+
+_FAKE_PASSWORD = "FAKE-pw-not-real"
+
+
+class _EmptyText(Exception):
+    def __str__(self) -> str:
+        return ""
+
+
+def test_refused_connection_error_has_no_text_of_its_own() -> None:
+    """Pins why the type and args are needed: this is the "Error: " (empty) line in the evidence."""
+    assert str(_REFUSED) == ""
+
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        (_REFUSED, _REFUSED_TEXT),
+        (_LOGIN_REFUSED, "ProbableAuthenticationError: (403, 'ACCESS_REFUSED - Login was refused"),
+        (_NO_QUEUE, "ChannelClosedByBroker: (404, \"NOT_FOUND - no queue 'groovemap-discogs-graphinator-releases'"),
+        (_EmptyText(), "_EmptyText"),
+    ],
+)
+def test_get_message_names_the_broker_failure(error: Exception, expected: str) -> None:
+    with (
+        patch.object(debug_message.pika, "BlockingConnection", side_effect=error),
+        pytest.raises(debug_message.MessagePeekError) as raised,
+    ):
+        debug_message.get_message_from_queue("q", username="u", password=_FAKE_PASSWORD)
+    assert str(raised.value).startswith(expected)
+
+
+def _closed_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port: int = probe.getsockname()[1]
+    return port
+
+
+@pytest.mark.filterwarnings("ignore:BlockingConnection is deprecated:DeprecationWarning")
+def test_get_message_names_a_real_refused_connection() -> None:
+    """Real pika against a closed loopback port: the evidence's "broker port closed" case."""
+    port = _closed_port()
+    with pytest.raises(debug_message.MessagePeekError) as raised:
+        debug_message.get_message_from_queue("q", host="127.0.0.1", username="u", password=_FAKE_PASSWORD, port=port)
+    assert str(raised.value).startswith("AMQPConnectionError: AMQPConnectorSocketConnectError: ConnectionRefusedError(")
+    assert f"port={port}" in str(raised.value)
+
+
+@pytest.mark.filterwarnings("ignore:BlockingConnection is deprecated:DeprecationWarning")
+def test_main_connects_to_the_configured_broker_not_localhost_5672(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    """The evidence: the CLI could not leave localhost:5672. Real pika now dials RABBITMQ_HOST:RABBITMQ_PORT."""
+    port = _closed_port()
+    monkeypatch.setenv("RABBITMQ_HOST", "127.0.0.1")
+    monkeypatch.setenv("RABBITMQ_PORT", str(port))
+    monkeypatch.setenv("RABBITMQ_PASSWORD", _FAKE_PASSWORD)
+    monkeypatch.setattr(debug_message.sys, "argv", ["debug_message.py", "releases"])
+    with pytest.raises(SystemExit) as exc:
+        debug_message.main()
+    assert exc.value.code == 1
+    captured = capsys.readouterr()
+    assert f"Broker: 127.0.0.1:{port}, vhost '/'" in captured.out
+    assert f"host='127.0.0.1', port={port}" in captured.err
+    assert "5672" not in captured.err
+
+
+def _connection_parameters(connect: MagicMock) -> pika.ConnectionParameters:
+    parameters: pika.ConnectionParameters = connect.call_args.args[0]
+    return parameters
+
+
+def test_get_message_defaults_to_localhost_5672_and_the_default_vhost() -> None:
+    with patch.object(debug_message.pika, "BlockingConnection", return_value=_fake_connection(None)) as connect:
+        debug_message.get_message_from_queue("q", username="u", password="p")  # noqa: S106
+    parameters = _connection_parameters(connect)
+    assert (parameters.host, parameters.port, parameters.virtual_host) == ("localhost", 5672, "/")
+
+
+def test_get_message_reads_the_broker_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RABBITMQ_HOST", "rabbitmq.example.test")
+    monkeypatch.setenv("RABBITMQ_PORT", "5673")
+    monkeypatch.setenv("RABBITMQ_VHOST", "groovemap")
+    with patch.object(debug_message.pika, "BlockingConnection", return_value=_fake_connection(None)) as connect:
+        debug_message.get_message_from_queue("q", username="u", password="p")  # noqa: S106
+    parameters = _connection_parameters(connect)
+    assert (parameters.host, parameters.port, parameters.virtual_host) == ("rabbitmq.example.test", 5673, "groovemap")
+
+
+def test_get_message_arguments_override_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RABBITMQ_HOST", "rabbitmq.example.test")
+    monkeypatch.setenv("RABBITMQ_PORT", "5673")
+    monkeypatch.setenv("RABBITMQ_VHOST", "groovemap")
+    with patch.object(debug_message.pika, "BlockingConnection", return_value=_fake_connection(None)) as connect:
+        debug_message.get_message_from_queue("q", host="other.example.test", username="u", password="p", virtual_host="staging")  # noqa: S106
+    parameters = _connection_parameters(connect)
+    assert (parameters.host, parameters.port, parameters.virtual_host) == ("other.example.test", 5673, "staging")
+
+
+def test_get_message_reports_an_unusable_port_without_connecting(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RABBITMQ_PORT", "amqp")
+    with (
+        patch.object(debug_message.pika, "BlockingConnection") as connect,
+        pytest.raises(debug_message.MessagePeekError, match=r"^RABBITMQ_PORT must be a port number from 1 to 65535, not 'amqp'$"),
+    ):
+        debug_message.get_message_from_queue("q", username="u", password="p")  # noqa: S106
+    connect.assert_not_called()
+
+
+def test_main_exits_one_line_on_an_unusable_port(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setenv("RABBITMQ_PORT", "70000")
+    monkeypatch.setattr(debug_message.sys, "argv", ["debug_message.py", "releases"])
+    with patch.object(debug_message.pika, "BlockingConnection") as connect, pytest.raises(SystemExit) as exc:
+        debug_message.main()
+    assert exc.value.code == 1
+    connect.assert_not_called()
+    captured = capsys.readouterr()
+    assert captured.err == "Error: RABBITMQ_PORT must be a port number from 1 to 65535, not '70000'\n"
+    assert "Debugging Queue" not in captured.out
+
+
+def test_get_message_failure_never_contains_the_password() -> None:
+    fake_password = _FAKE_PASSWORD
+    error = RuntimeError(f"login u:{fake_password} refused")
+    with (
+        patch.object(debug_message.pika, "BlockingConnection", side_effect=error),
+        pytest.raises(debug_message.MessagePeekError) as raised,
+    ):
+        debug_message.get_message_from_queue("q", username="u", password=fake_password)
+    assert fake_password not in str(raised.value)
+    assert str(raised.value) == "RuntimeError: login u:*** refused"
 
 
 def test_get_message_skips_close_when_already_closed() -> None:
@@ -341,24 +502,24 @@ def test_main_no_args_exits(monkeypatch: pytest.MonkeyPatch, capsys: pytest.Capt
     monkeypatch.setattr(debug_message.sys, "argv", ["debug_message.py"])
     with pytest.raises(SystemExit) as exc:
         debug_message.main()
-    assert exc.value.code == 1
-    assert "Usage:" in capsys.readouterr().out
+    assert exc.value.code == 2
+    assert "usage: groovemap-debug-message" in capsys.readouterr().err
 
 
 def test_main_invalid_queue_type(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     monkeypatch.setattr(debug_message.sys, "argv", ["debug_message.py", "bogus"])
     with pytest.raises(SystemExit) as exc:
         debug_message.main()
-    assert exc.value.code == 1
-    assert "Invalid queue type" in capsys.readouterr().out
+    assert exc.value.code == 2
+    assert "invalid queue type" in capsys.readouterr().err
 
 
 def test_main_invalid_consumer(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     monkeypatch.setattr(debug_message.sys, "argv", ["debug_message.py", "artists", "bogus"])
     with pytest.raises(SystemExit) as exc:
         debug_message.main()
-    assert exc.value.code == 1
-    assert "Invalid consumer" in capsys.readouterr().out
+    assert exc.value.code == 2
+    assert "invalid choice: 'bogus'" in capsys.readouterr().err
 
 
 def test_main_happy_path(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -398,9 +559,9 @@ def test_main_rejects_discogs_only_type_for_brainz_consumer(monkeypatch: pytest.
     monkeypatch.setattr(debug_message.sys, "argv", ["debug_message.py", "masters", "brainzgraphinator"])
     with pytest.raises(SystemExit) as exc:
         debug_message.main()
-    assert exc.value.code == 1
-    out = capsys.readouterr().out
-    assert "Invalid queue type" in out
+    assert exc.value.code == 2
+    out = capsys.readouterr().err
+    assert "invalid queue type" in out
     assert "brainzgraphinator" in out
 
 
@@ -410,7 +571,53 @@ def test_main_rejects_musicbrainz_only_type_for_discogs_consumer(monkeypatch: py
     monkeypatch.setattr(debug_message.sys, "argv", ["debug_message.py", "release-groups", "graphinator"])
     with pytest.raises(SystemExit) as exc:
         debug_message.main()
-    assert exc.value.code == 1
-    out = capsys.readouterr().out
-    assert "Invalid queue type" in out
+    assert exc.value.code == 2
+    out = capsys.readouterr().err
+    assert "invalid queue type" in out
     assert "graphinator" in out
+
+
+@pytest.mark.parametrize("error", [_REFUSED, _LOGIN_REFUSED, _NO_QUEUE])
+def test_main_reports_a_broker_failure_and_exits_one(
+    error: Exception,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The evidence: each of these printed "No message available in queue" and exited 0."""
+    monkeypatch.setattr(debug_message.sys, "argv", ["debug_message.py", "releases"])
+    with patch.object(debug_message.pika, "BlockingConnection", side_effect=error), pytest.raises(SystemExit) as exc:
+        debug_message.main()
+    assert exc.value.code == 1
+    captured = capsys.readouterr()
+    assert "No message available" not in captured.out
+    assert "Message Analysis" not in captured.out
+    assert captured.err.startswith(f"Error: could not peek at {debug_message.AMQP_QUEUE_PREFIX_GRAPHINATOR}-releases: {type(error).__name__}: ")
+    assert captured.err.strip() != f"Error: could not peek at {debug_message.AMQP_QUEUE_PREFIX_GRAPHINATOR}-releases: {type(error).__name__}:"
+
+
+def test_main_empty_queue_is_reported_and_exits_zero(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setattr(debug_message.sys, "argv", ["debug_message.py", "releases"])
+    with patch.object(debug_message.pika, "BlockingConnection", return_value=_fake_connection(None)):
+        debug_message.main()
+    captured = capsys.readouterr()
+    assert "No message available in queue" in captured.out
+    assert captured.err == ""
+
+
+def test_get_message_names_an_unreadable_password_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An unreadable RABBITMQ_PASSWORD_FILE is a MessagePeekError, not a traceback."""
+    monkeypatch.delenv("RABBITMQ_PASSWORD", raising=False)
+    monkeypatch.setenv("RABBITMQ_PASSWORD_FILE", "/run/secrets/example-rabbitmq-password")
+    with pytest.raises(debug_message.MessagePeekError, match="Cannot read secret file for RABBITMQ_PASSWORD"):
+        debug_message.get_message_from_queue("q")
+
+
+def test_main_exits_one_line_on_an_unreadable_password_file(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setenv("RABBITMQ_PASSWORD_FILE", "/run/secrets/example-rabbitmq-password")
+    monkeypatch.setattr("sys.argv", ["debug-message", "releases", "graphinator"])
+    with pytest.raises(SystemExit) as exit_info:
+        debug_message.main()
+    assert exit_info.value.code == 1
+    err = capsys.readouterr().err
+    assert "Cannot read secret file for RABBITMQ_PASSWORD" in err
+    assert "Traceback" not in err

@@ -5,7 +5,7 @@ ADR 0005 (https://github.com/groovemap-music/design/blob/main/docs/adr/
 inspects: promoting a producer contract must never rename a durable exchange,
 queue, dead-letter exchange, or dead-letter queue that a consumer already holds
 messages under. FROZEN_NAMES below is the snapshot captured from
-``utilities.catalog_contract`` immediately before the combined catalog-ingestion
+``groovemap_operations.catalog_contract`` immediately before the combined catalog-ingestion
 binding was replaced by the per-producer promotion, so it records the pre-change
 value of every one of those strings.
 
@@ -22,7 +22,7 @@ from pathlib import Path
 
 import pytest
 
-from utilities.catalog_contract import (
+from groovemap_operations.catalog_contract import (
     AMQP_QUEUE_PREFIX_BRAINZGRAPHINATOR,
     AMQP_QUEUE_PREFIX_BRAINZTABLEINATOR,
     AMQP_QUEUE_PREFIX_GRAPHINATOR,

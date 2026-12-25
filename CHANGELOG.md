@@ -8,3 +8,8 @@ project uses Semantic Versioning.
 ## Unreleased
 
 - Extract the operator CLI release unit from the GrooveMap monorepo.
+- Read deployment names from the environment instead of assuming the reference deployment on
+  the Docker host: `RABBITMQ_HOST`, `RABBITMQ_PORT` and `RABBITMQ_VHOST` for
+  `groovemap-debug-message`; `NEO4J_CONTAINER` and `POSTGRES_CONTAINER` for
+  `groovemap-system-monitor`; and `GROOVEMAP_SERVICES` for the log scans of
+  `groovemap-check-errors` and `groovemap-system-monitor`.

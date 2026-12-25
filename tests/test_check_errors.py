@@ -1,4 +1,4 @@
-"""Tests for utilities/check_errors.py — the service-log error scanner.
+"""Tests for groovemap_operations/check_errors.py — the service-log error scanner.
 
 Also pins two repository contracts:
 - ``subprocess.run`` is always called with ``timeout=`` and ``TimeoutExpired``
@@ -15,7 +15,9 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from utilities import check_errors
+from groovemap_operations import check_errors
+from groovemap_operations._deployment import DEFAULT_SERVICES
+from groovemap_operations._transport import ObservationError
 
 
 def _completed(stdout: str) -> MagicMock:
@@ -49,21 +51,61 @@ def test_check_service_errors_no_matches() -> None:
         assert check_errors.check_service_errors("graphinator") == []
 
 
-def test_check_service_errors_handles_called_process_error() -> None:
-    exc = subprocess.CalledProcessError(1, ["docker"])
-    with patch.object(check_errors.subprocess, "run", side_effect=exc):
-        errors = check_errors.check_service_errors("graphinator")
-    assert len(errors) == 1
-    assert "Error getting logs" in errors[0]
+def test_check_service_errors_raises_dockers_stderr_instead_of_counting_it() -> None:
+    stderr = "no configuration file provided: not found\n"
+    exc = subprocess.CalledProcessError(1, ["docker"], stderr=stderr)
+    with patch.object(check_errors.subprocess, "run", side_effect=exc), pytest.raises(ObservationError) as raised:
+        check_errors.check_service_errors("graphinator")
+    assert str(raised.value) == "no configuration file provided: not found"
 
 
 def test_check_service_errors_handles_timeout() -> None:
     exc = subprocess.TimeoutExpired(["docker"], 60)
-    with patch.object(check_errors.subprocess, "run", side_effect=exc):
-        errors = check_errors.check_service_errors("graphinator")
-    assert "Error getting logs" in errors[0]
+    with patch.object(check_errors.subprocess, "run", side_effect=exc), pytest.raises(ObservationError, match="timed out after 60 seconds"):
+        check_errors.check_service_errors("graphinator")
 
 
+def test_main_reports_unreadable_logs_without_counting_them_and_exits_one(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """No Compose project: every read fails. That is not "0 errors", and it is not 6 errors."""
+    monkeypatch.setattr(check_errors.sys, "argv", ["check_errors.py"])
+    exc = subprocess.CalledProcessError(1, ["docker"], stderr="no configuration file provided: not found\n")
+    with patch.object(check_errors.subprocess, "run", side_effect=exc), pytest.raises(SystemExit) as exit_info:
+        check_errors.main()
+
+    assert exit_info.value.code == 1
+    captured = capsys.readouterr()
+    assert captured.out.count("✗ Could not read logs: no configuration file provided: not found") == 6
+    assert "Total errors found: 0 (logs unreadable for 6 of 6 services)" in captured.out
+    assert "No errors found" not in captured.out
+    assert "💡 Tip:" not in captured.out
+    assert captured.err == f"Error: could not read logs for 6 of 6 services: {', '.join(DEFAULT_SERVICES)}\n"
+
+
+def test_main_still_reports_the_readable_services_when_one_fails(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(check_errors.sys, "argv", ["check_errors.py"])
+
+    def fake(service: str, _window: int) -> list[str]:
+        if service == "tableinator":
+            raise ObservationError('service "tableinator" is not running')
+        return ["ERROR boom"] if service == "graphinator" else []
+
+    with patch.object(check_errors, "check_service_errors", side_effect=fake), pytest.raises(SystemExit) as exit_info:
+        check_errors.main()
+
+    assert exit_info.value.code == 1
+    captured = capsys.readouterr()
+    assert "Total errors found: 1 (logs unreadable for 1 of 6 services)" in captured.out
+    assert 'Could not read logs: service "tableinator" is not running' in captured.out
+    assert captured.err == "Error: could not read logs for 1 of 6 services: tableinator\n"
+
+
+@pytest.mark.usefixtures("tty")
 def test_main_reports_grouped_errors(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     monkeypatch.setattr(check_errors.sys, "argv", ["check_errors.py", "15"])
 
@@ -128,3 +170,96 @@ def test_main_exits_with_one_line_error_when_docker_missing(
     captured = capsys.readouterr()
     assert captured.err == "Error: Docker CLI not found on PATH\n"
     assert "Traceback" not in captured.err
+
+
+def test_check_service_errors_ignores_info_lines_mentioning_errors() -> None:
+    logs = "graphinator-1  | 2026-12-14 10:00:00,123 - graphinator - INFO - Batch complete: 500 processed, 0 errors"
+    with patch.object(check_errors.subprocess, "run", return_value=_completed(logs)):
+        assert check_errors.check_service_errors("graphinator") == []
+
+
+def test_check_service_errors_strips_compose_prefix_and_timestamp_so_repeats_group(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(check_errors.sys, "argv", ["check_errors.py"])
+    logs = "\n".join(
+        [
+            "graphinator-1  | 2026-12-14 10:00:00,123 - graphinator - ERROR - Neo4j timeout",
+            "graphinator-1  | 2026-12-14 10:00:05,456 - graphinator - ERROR - Neo4j timeout",
+        ]
+    )
+    with patch.object(check_errors.subprocess, "run", return_value=_completed(logs)):
+        assert check_errors.check_service_errors("graphinator") == ["graphinator - ERROR - Neo4j timeout"] * 2
+        check_errors.main()
+    out = capsys.readouterr().out
+    assert "• Neo4j timeout (x2)" in out
+
+
+def test_check_service_errors_masks_credentials_in_log_lines() -> None:
+    logs = (
+        "svc | 2026-12-14 10:00:00 - ERROR - Cannot reach bolt://neo4j:FAKE-log-pw@db:7687\n"
+        "svc | ERROR retry with password=FAKE-kv-pw token=FAKE-tok\n"
+    )
+    with patch("groovemap_operations.check_errors.docker_compose_output", return_value=logs):
+        errors = check_errors.check_service_errors("graphinator")
+    joined = "\n".join(errors)
+    assert "FAKE-log-pw" not in joined
+    assert "FAKE-kv-pw" not in joined
+    assert "FAKE-tok" not in joined
+    assert "bolt://neo4j:***@db:7687" in joined
+
+
+@pytest.mark.usefixtures("tty")
+def test_main_scans_the_services_named_in_groovemap_services(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The evidence: the six service names were a literal list, so a renamed deployment could not be scanned."""
+    monkeypatch.setattr(check_errors.sys, "argv", ["check_errors.py", "30"])
+    monkeypatch.setenv("GROOVEMAP_SERVICES", "ingest-discogs,graph-writer")
+    logs = "graph-writer-1  | 2026-12-14 10:00:00,123 - graph-writer - ERROR - Neo4j timeout"
+    with patch.object(check_errors.subprocess, "run", return_value=_completed(logs)) as run:
+        check_errors.main()
+
+    assert [call.args[0] for call in run.call_args_list] == [
+        ["docker", "compose", "logs", "ingest-discogs", "--since=30m"],
+        ["docker", "compose", "logs", "graph-writer", "--since=30m"],
+    ]
+    out = capsys.readouterr().out
+    assert "📋 INGEST-DISCOGS" in out
+    assert "📋 GRAPH-WRITER" in out
+    assert "GRAPHINATOR" not in out
+    assert "Total errors found: 2" in out
+
+
+def test_main_counts_unreadable_services_out_of_the_configured_list(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(check_errors.sys, "argv", ["check_errors.py"])
+    monkeypatch.setenv("GROOVEMAP_SERVICES", "ingest-discogs graph-writer")
+    exc = subprocess.CalledProcessError(1, ["docker"], stderr="no such service: ingest-discogs\n")
+    with patch.object(check_errors.subprocess, "run", side_effect=exc), pytest.raises(SystemExit) as exit_info:
+        check_errors.main()
+
+    assert exit_info.value.code == 1
+    captured = capsys.readouterr()
+    assert "Total errors found: 0 (logs unreadable for 2 of 2 services)" in captured.out
+    assert captured.err == "Error: could not read logs for 2 of 2 services: ingest-discogs, graph-writer\n"
+
+
+def test_main_refuses_an_invalid_service_list_before_running_docker(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(check_errors.sys, "argv", ["check_errors.py"])
+    monkeypatch.setenv("GROOVEMAP_SERVICES", "graphinator,--since=999m")
+    with patch.object(check_errors.subprocess, "run") as run, pytest.raises(SystemExit) as exit_info:
+        check_errors.main()
+
+    assert exit_info.value.code == 1
+    run.assert_not_called()
+    captured = capsys.readouterr()
+    assert captured.err == "Error: GROOVEMAP_SERVICES has an invalid Docker name '--since=999m'\n"
+    assert "Checking for errors" not in captured.out

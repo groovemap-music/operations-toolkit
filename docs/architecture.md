@@ -37,7 +37,7 @@ public toolkit.
 [`musicbrainz-ingestion`](https://github.com/groovemap-music/musicbrainz-ingestion) remain the
 authorities for their event schemas and generated bindings. This repository records promotion
 provenance in source-specific `source.json` files and keeps interpretation in
-[`utilities.catalog_contract`](../utilities/catalog_contract.py); promoted generated files are
+[`groovemap_operations.catalog_contract`](../groovemap_operations/catalog_contract.py); promoted generated files are
 not imported as the toolkit's shared runtime API.
 
 ## Side-effect boundary

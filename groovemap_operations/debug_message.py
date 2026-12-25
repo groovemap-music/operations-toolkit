@@ -7,18 +7,22 @@ from typing import Any, cast
 
 import pika
 
-from utilities.catalog_contract import (
+from groovemap_operations._cli import build_parser
+from groovemap_operations._deployment import AmqpEndpoint, ConfigurationError, amqp_endpoint
+from groovemap_operations._terminal import mark
+from groovemap_operations._transport import describe_error
+from groovemap_operations.catalog_contract import (
     AMQP_QUEUE_PREFIX_BRAINZGRAPHINATOR,
     AMQP_QUEUE_PREFIX_BRAINZTABLEINATOR,
     AMQP_QUEUE_PREFIX_GRAPHINATOR,
     AMQP_QUEUE_PREFIX_TABLEINATOR,
 )
-from utilities.secrets import get_secret
+from groovemap_operations.secrets import get_secret
 
 
 def _peek_message_body(
     queue_name: str,
-    host: str,
+    endpoint: AmqpEndpoint,
     username: str,
     password: str,
 ) -> bytes | None:
@@ -27,7 +31,14 @@ def _peek_message_body(
     try:
         credentials = pika.PlainCredentials(username, password)
         connection = pika.BlockingConnection(
-            pika.ConnectionParameters(host=host, credentials=credentials, socket_timeout=10, blocked_connection_timeout=30)
+            pika.ConnectionParameters(
+                host=endpoint.host,
+                port=endpoint.port,
+                virtual_host=endpoint.virtual_host,
+                credentials=credentials,
+                socket_timeout=10,
+                blocked_connection_timeout=30,
+            )
         )
         channel = connection.channel()
 
@@ -46,24 +57,59 @@ def _peek_message_body(
             connection.close()
 
 
+class MessagePeekError(Exception):
+    """The queue could not be read, or its message could not be decoded; the text is the cause."""
+
+
+def broker_endpoint(host: str | None = None, port: int | None = None, virtual_host: str | None = None) -> AmqpEndpoint:
+    """Return the AMQP endpoint to peek through: each argument given, else ``RABBITMQ_HOST``/``PORT``/``VHOST``.
+
+    Raises MessagePeekError when a variable that is needed holds an unusable value.
+    """
+    if host is None or port is None or virtual_host is None:
+        try:
+            configured = amqp_endpoint()
+        except ConfigurationError as e:
+            raise MessagePeekError(str(e)) from e
+        return AmqpEndpoint(host or configured.host, port or configured.port, virtual_host or configured.virtual_host)
+    return AmqpEndpoint(host, port, virtual_host)
+
+
 def get_message_from_queue(
     queue_name: str,
-    host: str = "localhost",
+    host: str | None = None,
     username: str | None = None,
     password: str | None = None,
+    port: int | None = None,
+    virtual_host: str | None = None,
 ) -> dict[str, Any] | None:
-    """Peek at a message from the queue without consuming it."""
+    """Peek at a message from the queue without consuming it.
+
+    The broker is ``host``/``port``/``virtual_host`` where given, and otherwise
+    ``RABBITMQ_HOST``/``RABBITMQ_PORT``/``RABBITMQ_VHOST`` (default ``localhost:5672``, vhost ``/``).
+    Returns None only when the queue is empty. Raises MessagePeekError when the broker
+    cannot be reached, refuses the login or the queue, or the body is not a JSON object,
+    so a failure is never reported as an empty queue.
+    """
+    endpoint = broker_endpoint(host, port, virtual_host)
     username = username or os.environ.get("RABBITMQ_USERNAME", "groovemap")
-    password = password or get_secret("RABBITMQ_PASSWORD", "")
     try:
-        body = _peek_message_body(queue_name, host, username, password)
-        if body is None:
-            return None
-        message: dict[str, Any] = json.loads(body)
-        return message
+        password = password or get_secret("RABBITMQ_PASSWORD", "")
+    except ValueError as e:  # an unreadable RABBITMQ_PASSWORD_FILE
+        raise MessagePeekError(str(e)) from e
+    try:
+        body = _peek_message_body(queue_name, endpoint, username, password)
     except Exception as e:
-        print(f"Error: {e}")
+        raise MessagePeekError(describe_error(e, redact=[password])) from e
+    if body is None:
         return None
+    try:
+        message = json.loads(body)
+    except ValueError as e:  # JSONDecodeError and UnicodeDecodeError
+        raise MessagePeekError(f"message body is not JSON ({describe_error(e)})") from e
+    if not isinstance(message, dict):
+        raise MessagePeekError(f"message body is a JSON {type(message).__name__}, not an object")
+    return message
 
 
 # Field specs are keyed on (source, message_type) because the type names
@@ -146,7 +192,7 @@ def analyze_message(message: dict[str, Any] | None, message_type: str, source: s
     schema for ``message_type`` — the two sources share type names but not
     wire shapes. The source/entity distinction is part of the promoted contract.
     """
-    print(f"\n📋 Message Analysis for {message_type} ({source})")
+    print(f"\n{mark('📋')}Message Analysis for {message_type} ({source})")
     print("=" * 60)
 
     if not message:
@@ -159,7 +205,7 @@ def analyze_message(message: dict[str, Any] | None, message_type: str, source: s
     field_specs = _MUSICBRAINZ_FIELD_SPECS if source == "musicbrainz" else _DISCOGS_FIELD_SPECS
     required_fields, optional_fields = field_specs.get(message_type, (["id", "sha256"], []))
 
-    print("\n✅ Required Fields:")
+    print(f"\n{mark('✅')}Required Fields:")
     missing_required = []
     for field in required_fields:
         if field in message:
@@ -168,7 +214,7 @@ def analyze_message(message: dict[str, Any] | None, message_type: str, source: s
             missing_required.append(field)
             print(f"  ✗ {field}: MISSING")
 
-    print("\n📌 Optional Fields:")
+    print(f"\n{mark('📌')}Optional Fields:")
     for field in optional_fields:
         if field in message:
             value = message[field]
@@ -181,7 +227,7 @@ def analyze_message(message: dict[str, Any] | None, message_type: str, source: s
         else:
             print(f"  - {field}: not present")
 
-    print("\n⚠️  Potential Issues:")
+    print(f"\n{mark('⚠️')}Potential Issues:")
     issues = []
 
     if missing_required:
@@ -210,7 +256,7 @@ def analyze_message(message: dict[str, Any] | None, message_type: str, source: s
     else:
         print("  No obvious issues detected")
 
-    print("\n📄 Full Message Structure:")
+    print(f"\n{mark('📄')}Full Message Structure:")
     formatted = json.dumps(message, indent=2)
     print(formatted[:1000] + "..." if len(formatted) > 1000 else formatted)
 
@@ -233,19 +279,13 @@ _BRAINZ_CONSUMERS = {"brainzgraphinator", "brainztableinator"}
 
 
 def main() -> None:
-    if len(sys.argv) < 2:
-        print("Usage: debug_message.py <queue_type> [consumer]")
-        print(f"Queue types (Discogs): {', '.join(_DISCOGS_TYPES)}")
-        print(f"Queue types (MusicBrainz): {', '.join(_MUSICBRAINZ_TYPES)}")
-        print(f"Consumers: {', '.join(_CONSUMER_PREFIXES)} (default: graphinator)")
-        sys.exit(1)
-
-    queue_type = sys.argv[1]
-    consumer = sys.argv[2] if len(sys.argv) > 2 else "graphinator"
-
-    if consumer not in _CONSUMER_PREFIXES:
-        print(f"Invalid consumer: {consumer}. Must be one of: {', '.join(_CONSUMER_PREFIXES)}")
-        sys.exit(1)
+    parser = build_parser("groovemap-debug-message", "Peek at one message in a consumer queue and check its shape.")
+    parser.add_argument("queue_type", help=f"Discogs: {', '.join(_DISCOGS_TYPES)}; MusicBrainz: {', '.join(_MUSICBRAINZ_TYPES)}")
+    parser.add_argument(
+        "consumer", nargs="?", default="graphinator", choices=list(_CONSUMER_PREFIXES), help="consumer whose queue to read (default: graphinator)"
+    )
+    args = parser.parse_args()
+    queue_type, consumer = args.queue_type, args.consumer
 
     source = "musicbrainz" if consumer in _BRAINZ_CONSUMERS else "discogs"
     valid_types = _MUSICBRAINZ_TYPES if source == "musicbrainz" else _DISCOGS_TYPES
@@ -256,14 +296,24 @@ def main() -> None:
     # that previously passed validation and built a queue name no consumer ever
     # declares, producing a confusing broker error instead of a clear message.
     if queue_type not in valid_types:
-        print(f"Invalid queue type {queue_type!r} for consumer {consumer!r} (source: {source}). Must be one of: {', '.join(valid_types)}")
-        sys.exit(1)
+        parser.error(f"invalid queue type {queue_type!r} for consumer {consumer!r} (source: {source}); must be one of: {', '.join(valid_types)}")
 
     queue_name = f"{_CONSUMER_PREFIXES[consumer]}-{queue_type}"
 
-    print(f"🔍 Debugging Queue: {queue_name}")
+    try:
+        endpoint = broker_endpoint()
+    except MessagePeekError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        sys.exit(1)
 
-    message = get_message_from_queue(queue_name)
+    print(f"{mark('🔍')}Debugging Queue: {queue_name}")
+    print(f"Broker: {endpoint}")
+
+    try:
+        message = get_message_from_queue(queue_name, endpoint.host, port=endpoint.port, virtual_host=endpoint.virtual_host)
+    except MessagePeekError as e:
+        print(f"Error: could not peek at {queue_name}: {e}", file=sys.stderr)
+        sys.exit(1)
     analyze_message(message, queue_type, source)
 
 

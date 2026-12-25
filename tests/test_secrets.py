@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from utilities.secrets import get_secret
+from groovemap_operations.secrets import get_secret
 
 
 if TYPE_CHECKING:
@@ -32,3 +32,13 @@ def test_unreadable_file_does_not_fall_back(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setenv("EXAMPLE_SECRET_FILE", "/path/that/does/not/exist")
     with pytest.raises(ValueError, match="Cannot read secret file"):
         get_secret("EXAMPLE_SECRET")
+
+
+def test_redact_secrets_masks_url_passwords_and_key_value_pairs() -> None:
+    from groovemap_operations.secrets import redact_secrets
+
+    assert redact_secrets("Cannot reach bolt://neo4j:FAKE-pw@db:7687") == "Cannot reach bolt://neo4j:***@db:7687"
+    assert redact_secrets("amqp://u:p%40ss@mq/vhost ok") == "amqp://u:***@mq/vhost ok"
+    assert redact_secrets("NEO4J_PASSWORD=FAKE x") == "NEO4J_PASSWORD=*** x"
+    assert redact_secrets('{"token": "FAKE-t", "n": 1}') == '{"token": ***, "n": 1}'
+    assert redact_secrets("plain ERROR line, host db:7687") == "plain ERROR line, host db:7687"

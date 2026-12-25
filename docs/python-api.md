@@ -4,7 +4,7 @@ The supported reusable API is intentionally smaller than the CLI implementation 
 
 ## Catalog-event naming
 
-`utilities.catalog_contract` is the toolkit's adapter over the two promoted, source-owned
+`groovemap_operations.catalog_contract` is the toolkit's adapter over the two promoted, source-owned
 producer contracts in `contracts/catalog-events/v1/discogs/` and
 `contracts/catalog-events/v1/musicbrainz/`. Supported functions are:
 
@@ -35,7 +35,7 @@ consumers, and toolkit invocation. The default identifiers are frozen by
 and [ADR 0005](https://github.com/groovemap-music/design/blob/main/docs/adr/0005-source-owned-catalog-ingestion.md#frozen-compatibility-boundary).
 
 ```python
-from utilities.catalog_contract import queue_name
+from groovemap_operations.catalog_contract import queue_name
 
 synthetic_queue = queue_name("graphinator", "releases")
 # groovemap-discogs-graphinator-releases
@@ -47,13 +47,13 @@ hand-authored, so any edit to it must leave every frozen AMQP identifier unchang
 
 ## Secret lookup
 
-`get_secret(name, default=None)` from `utilities.secrets` checks `<NAME>_FILE` first and reads
+`get_secret(name, default=None)` from `groovemap_operations.secrets` checks `<NAME>_FILE` first and reads
 that file, then falls back to `<NAME>`, then to the supplied default. It never logs the resolved
 value. An unreadable configured file raises `ValueError` naming the variable and path, not its
 contents.
 
 ```python
-from utilities.secrets import get_secret
+from groovemap_operations.secrets import get_secret
 
 password = get_secret("RABBITMQ_PASSWORD")
 ```
