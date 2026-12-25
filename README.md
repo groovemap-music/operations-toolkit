@@ -82,7 +82,7 @@ maintenance recipes are:
 | `just public-boundary-check` / `just automation-check` | Check public artifacts and immutable GitHub automation. The boundary check reads only files git tracks, and each failure names the file and the rule. |
 | `just build` / `just install-check` | Build distributions and verify the wheel in an isolated environment. |
 | `just license-check` / `just secret-scan` / `just bump-preview` | Check licenses, Git history and worktree secrets, and version consistency. |
-| `just hygiene --base origin/main` | Repository extension: run the publication-hygiene script CI runs at the automation revision `reusable-ci.yml` pins. `just setup` fetches it (`just hygiene --fetch`); `check` runs it offline, and when it is not fetched `check` warns and skips it locally but fails under CI (`CI=true`). `just release-dry-run` always requires it. |
+| `just hygiene --base origin/main` | Repository extension: run the publication-hygiene script CI runs at the automation revision `reusable-ci.yml` pins. `just setup` fetches it (`just hygiene --fetch`) only after `scripts/verify_automation_pin.py` confirms the pinned SHA is the commit its `# vX.Y.Z` tag peels to in `groovemap-music/automation`; `check` runs it offline, and when it is not fetched and verified `check` warns and skips it locally but fails under CI (`CI=true`). `just release-dry-run` always requires it. |
 | `just check` | Run every credential-free validation capability above. |
 | `just audit` | Run the separate, network-backed vulnerability audit. |
 | `just format` | Rewrite tracked Python formatting and apply safe Ruff fixes locally. |
