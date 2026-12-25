@@ -75,6 +75,8 @@ def hygiene_repo(tmp_path: Path) -> Path:
     (repo / ".github").mkdir(parents=True)
     shutil.copy2(ROOT / "Justfile", repo / "Justfile")
     shutil.copytree(ROOT / ".github/workflows", repo / ".github/workflows")
+    (repo / "scripts").mkdir()
+    shutil.copy2(ROOT / "scripts/verify_automation_pin.py", repo / "scripts/verify_automation_pin.py")
     subprocess.run(["git", "init", "--quiet", str(repo)], check=True)
     return repo
 
@@ -127,6 +129,7 @@ def test_fetched_hygiene_script_runs_without_the_optional_flag(hygiene_repo: Pat
     cache = hygiene_repo / ".git/publication-hygiene"
     cache.mkdir()
     (cache / f"{pin.group(1)}.py").write_text("import sys\nprint(sys.argv[1:])\nraise SystemExit(7)\n")
+    (cache / f"{pin.group(1)}.py.verified").touch()
 
     result = run_hygiene(hygiene_repo, "--optional", "--base", "origin/main", ci=None)
 
