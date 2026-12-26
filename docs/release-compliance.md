@@ -59,22 +59,25 @@ commit, `15be6ff42338d0895ef2f4b6c55b661a6da2f0e8` (`feat: establish operations 
 repository`): `just bump-preview` and `just bump` list only changes made after it, and
 `tests/test_changelog_start.py` fails if an older commit appears.
 
-The first release is `v0.1.0`, the version the project files already declare. Its release commit
-(`chore(release): prepare v0.1.0`) holds the changelog section for that version. Once that commit is
-on `main` with green CI, the annotated tag goes on the release commit, not on the extraction commit:
+The first tag is `v0.1.0`, on its release commit (`chore(release): prepare v0.1.0`), not on the
+extraction commit. That tag exists, but it has **no release artifacts**: its Release workflow run ended
+in `startup_failure` before any job started, because the caller did not grant `packages: write`, which
+the shared reusable release workflow requires. A tag is never moved, so the fix ships as **`v0.1.1`**.
+Use `v0.1.1`, not `v0.1.0`, for release artifacts, checksums, SBOM and attestations. Its release commit
+is `chore(release): prepare v0.1.1`, which follows the `fix(release)` commit that grants the permission:
 
 ```sh
-git tag -a v0.1.0 <release-commit> -m "v0.1.0"
+git tag -a v0.1.1 <release-commit> -m "v0.1.1"
 ```
 
 The dispatcher creates this tag after operator approval; no tool here creates it. Pushing a `v*` tag
 starts the Release workflow, which runs `just check` on the tagged commit.
 
-Until the tag exists, `just bump-preview` (`scripts/check_bump_preview.py`) accepts the release commit's
-own state: the v0.1.0 section is written but has no tag, which Commitizen reports as status 16. At the
-tag there is nothing to bump, status 3. After a commit that does not bump, such as a docs-only change,
-status 21. Each of these three is accepted only with its exact message; every other status fails the
-check, and so does a preview whose new release section has no entries.
+Until the v0.1.1 tag exists, `just bump-preview` (`scripts/check_bump_preview.py`) accepts the release
+commit's own state: the v0.1.1 section is written but has no tag, which Commitizen reports as status 16.
+At a tag there is nothing to bump, status 3. After a commit that does not bump, such as a docs-only
+change, status 21. Each of these three is accepted only with its exact message; every other status fails
+the check, and so does a preview whose new release section has no entries.
 
 `changelog_start_rev` stays after the tag. Bumps start from the latest tag, so the preview is the same
 with or without the key (checked in a throwaway clone with a tag and one fix after it). A full changelog

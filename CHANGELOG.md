@@ -5,6 +5,19 @@ All notable changes to the GrooveMap operations toolkit will be documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project uses Semantic Versioning.
 
+## v0.1.1 (2026-12-25)
+
+### Release notes
+
+v0.1.0 has its annotated tag but no release artifacts: its Release workflow run ended in
+`startup_failure` before any job started, because the workflow did not grant `packages: write`, which
+the shared reusable release workflow requires even when no image is published. Use v0.1.1 for the
+release artifacts and attestations.
+
+### Fix
+
+- **release**: grant packages write to the release workflow
+
 ## v0.1.0 (2026-12-25)
 
 ### Release notes
