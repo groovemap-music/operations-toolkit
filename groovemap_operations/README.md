@@ -100,7 +100,8 @@ delivery with `basic_nack`, and then reports required/optional field shape.
   consumer selects the Discogs entity vocabulary.
 - The selected queue is `groovemap-discogs-{consumer}-{entity}` for Discogs or
   `groovemap-musicbrainz-{consumer}-{entity}` for MusicBrainz under default prefixes.
-- Invalid/missing entity or consumer arguments exit `1`.
+- An invalid or missing entity, or an unknown consumer, is a usage error: argparse prints a one-line
+  message and exits `2` before the broker is contacted.
 - An empty queue prints `No message available in queue` and exits `0`.
 - Connects to `RABBITMQ_HOST`:`RABBITMQ_PORT` in `RABBITMQ_VHOST` (default `localhost:5672`,
   vhost `/`) and prints that endpoint as `Broker:` before peeking. An invalid `RABBITMQ_PORT` is

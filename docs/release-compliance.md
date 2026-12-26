@@ -59,14 +59,28 @@ commit, `15be6ff42338d0895ef2f4b6c55b661a6da2f0e8` (`feat: establish operations 
 repository`): `just bump-preview` and `just bump` list only changes made after it, and
 `tests/test_changelog_start.py` fails if an older commit appears.
 
-At the first release, the operator tags that commit `v0.1.0`, which records the version the
-project files already declare:
+The first release is `v0.1.0`, the version the project files already declare. Its release commit
+(`chore(release): prepare v0.1.0`) holds the changelog section for that version. Once that commit is
+on `main` with green CI, the annotated tag goes on the release commit, not on the extraction commit:
 
 ```sh
-git tag -a v0.1.0 15be6ff42338d0895ef2f4b6c55b661a6da2f0e8
+git tag -a v0.1.0 <release-commit> -m "v0.1.0"
 ```
 
-Tagging is a release step and needs operator approval; no tool here creates the tag. After that
-tag exists, remove `changelog_start_rev` (Commitizen then starts from the latest tag). If the
-history cutover rewrites commits, update the SHA here and in `pyproject.toml` to the rewritten
-extraction commit before tagging.
+The dispatcher creates this tag after operator approval; no tool here creates it. Pushing a `v*` tag
+starts the Release workflow, which runs `just check` on the tagged commit.
+
+Until the tag exists, `just bump-preview` (`scripts/check_bump_preview.py`) accepts the release commit's
+own state: the v0.1.0 section is written but has no tag, which Commitizen reports as status 16. At the
+tag there is nothing to bump, status 3. After a commit that does not bump, such as a docs-only change,
+status 21. Each of these three is accepted only with its exact message; every other status fails the
+check, and so does a preview whose new release section has no entries.
+
+`changelog_start_rev` stays after the tag. Bumps start from the latest tag, so the preview is the same
+with or without the key (checked in a throwaway clone with a tag and one fix after it). A full changelog
+regeneration (`cz changelog`) still needs it: without the key, that run reads the monorepo history before
+the extraction commit (in the same clone, 86 lines instead of 56, including entries such as
+"comprehensive bug fixes across all services" from before extraction). Remove the key only if no full
+regeneration is ever run; then `tests/test_changelog_start.py`, which requires it to be a full SHA, must
+be changed in the same commit. If the history cutover rewrites commits, update the SHA here and in
+`pyproject.toml` to the rewritten extraction commit before tagging.
