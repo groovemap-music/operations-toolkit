@@ -4,10 +4,13 @@ on:
   push:
     tags: ["v*"]
 
+# packages: write is required even though this repository publishes no container image: the reusable
+# release workflow requests it, and GitHub refuses to start a caller that grants less.
 permissions:
   attestations: write
   contents: read
   id-token: write
+  packages: write
 
 jobs:
   release:

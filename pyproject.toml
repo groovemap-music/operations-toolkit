@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "groovemap-operations-toolkit"
-version = "0.1.0"
+version = "0.1.1"
 description = "Queue, error, system, and deployment inspection CLI utilities for GrooveMap"
 authors = [{name = "Robert Wlodarczyk", email = "robert@simplicityguy.com"}]
 readme = "README.md"
