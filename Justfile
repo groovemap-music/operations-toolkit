@@ -99,8 +99,10 @@ hygiene *args:
 audit:
     uv run pip-audit
 
+# Accepts a preview with a release section, or one of the states with none: a release prepared but untagged (16),
+# no commit since the tag (3), or commits that cannot bump (21). Any other Commitizen status fails.
 bump-preview:
-    uv run cz bump --dry-run --changelog --yes --check-consistency
+    uv run python scripts/check_bump_preview.py
 
 # Update local version files and changelog only (keeps `## Unreleased` notes); never commits, tags, pushes or publishes.
 bump:
