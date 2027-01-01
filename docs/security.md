@@ -32,6 +32,28 @@ interrupted before its nack is a failed delivery and does; see the
 [command reference](../groovemap_operations/README.md)). Avoid it on production queues whose consumers act on those marks. None of the six commands purges a queue, acknowledges a delivery,
 changes a database, restarts a service, or edits deployment configuration.
 
+## Log masking
+
+`check-errors`, `system-monitor` and the queue error text mask credentials in log lines they print. Masking is best
+effort, not a guarantee. It covers:
+
+- URL userinfo (`scheme://user:password@host`, `scheme://token@host`), up to the last `@` before the path
+- `Authorization:` and `Cookie:` / `Set-Cookie:` header values, whole, whatever the scheme (Bearer, Basic, ApiKey,
+  Discogs, OAuth), and bare `Bearer` / `Basic` tokens and JWTs (`eyJ...`)
+- `password`, `passwd`, `pwd`, `pass`, `passphrase`, `token`, `secret`, `*_auth` and `*_key` names (`api_key`,
+  `private_key`, `client_secret`, `NEO4J_AUTH`, `aws_secret_access_key`) written as `name=value`, `name: value`,
+  `name => value` or `name := value`, quoted (including escaped quotes, `b"x"`, triple quotes and JSON inside a
+  string) or not
+- `--password value` style command-line flags, `pass 'value'` pairs, and upper-case `PGPASSWORD value` names
+  followed by a space
+
+Ordinary lines such as `routing_key=artists` or `password authentication failed for user "x"` are left alone.
+
+Not masked: `-pVALUE` attached flags, multi-line PEM blocks, prompts like `Password for user x: y`, a password
+with an unencoded `/` inside a URL, and any value with no label.
+
+Treat output as sensitive before pasting it elsewhere.
+
 ## Repository checks
 
 `just public-boundary-check` verifies that every packaged CLI is documented, the public API is
