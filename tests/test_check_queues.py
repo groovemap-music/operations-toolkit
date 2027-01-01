@@ -24,10 +24,16 @@ def _queue(name: str, *, consumers: int = 0, acked: int = 0, published: int = 0)
     }
 
 
+def _lookup(connections) -> dict:
+    if isinstance(connections, Exception):
+        return {"side_effect": connections}
+    return {"return_value": connections}
+
+
 def _run(first: list[dict], second: list[dict], connections=None):
     patches = (
         patch.object(check_queues.queue_metrics, "fetch_queue_metrics", side_effect=[first, second]),
-        patch.object(check_queues.queue_metrics, "consumer_connections", return_value=connections),
+        patch.object(check_queues.queue_metrics, "consumer_connections", **_lookup(connections)),
         patch.object(check_queues.time, "sleep"),
         patch.object(check_queues.time, "monotonic", side_effect=[100.0, 110.0]),
     )
@@ -70,22 +76,37 @@ def test_counter_reset_prints_unknown_rate(capsys) -> None:
     assert "Publish Rate: 1.00 msg/s" in out
 
 
-def test_consumer_lookup_unavailable_is_reported(capsys) -> None:
+def _failure(reason: str) -> queue_metrics.ConsumerLookupError:
+    return queue_metrics.ConsumerLookupError(reason)
+
+
+def test_consumer_lookup_unavailable_shows_the_real_reason(capsys) -> None:
     name = "groovemap-discogs-graphinator-artists"
-    _check([_queue(name, consumers=1)], [_queue(name, consumers=1)], connections=None)
+    reason = "Error (argument validation): Info key(s) x are not supported"
+    _check([_queue(name, consumers=1)], [_queue(name, consumers=1)], connections=_failure(reason))
     out = capsys.readouterr().out
     assert "Consumer Details:" in out
-    assert "Unavailable" in out
-    assert "RABBITMQ_CONTAINER" in out
-    assert "'groovemap-rabbitmq'" in out
+    assert "Unavailable: could not read consumers from broker container 'groovemap-rabbitmq': " + reason in out
+    assert "RABBITMQ_CONTAINER" not in out
 
 
-def test_consumer_lookup_unavailable_names_the_container_tried(capsys, monkeypatch) -> None:
+def test_consumer_lookup_unavailable_suggests_the_container_name_only_when_it_is_missing(capsys, monkeypatch) -> None:
     monkeypatch.setenv("RABBITMQ_CONTAINER", "my-broker")
     name = "groovemap-discogs-graphinator-artists"
-    _check([_queue(name, consumers=1)], [_queue(name, consumers=1)], connections=None)
+    reason = "Error response from daemon: No such container: my-broker"
+    _check([_queue(name, consumers=1)], [_queue(name, consumers=1)], connections=_failure(reason))
     out = capsys.readouterr().out
     assert "'my-broker'" in out
+    assert "Set RABBITMQ_CONTAINER" in out
+
+
+def test_consumer_lookup_unavailable_suggests_the_container_name_when_it_is_not_running(capsys) -> None:
+    name = "groovemap-discogs-graphinator-artists"
+    # Docker's wording for a container that exists but is stopped.
+    reason = "Error response from daemon: container 57866105b2ea62ba8f9a154926b38321926a29995aa25ccee778f9d7b2e7768f is not running"
+    _check([_queue(name, consumers=1)], [_queue(name, consumers=1)], connections=_failure(reason))
+    out = capsys.readouterr().out
+    assert "is not running" in out
     assert "Set RABBITMQ_CONTAINER" in out
 
 

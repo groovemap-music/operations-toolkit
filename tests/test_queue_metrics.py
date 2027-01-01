@@ -188,14 +188,21 @@ def test_consumer_connections_prefers_the_name_the_client_set() -> None:
         ],
         [{"pid": "ch1", "connection": "c1"}, {"pid": "ch2", "connection": "c2"}, {"pid": "ch3", "connection": "c3"}],
         [
-            {"pid": "c1", "user_provided_name": "judge-fake-graphinator", "name": "172.17.0.1:39820 -> 172.17.0.6:5672"},
-            {"pid": "c2", "user_provided_name": None, "name": "172.17.0.1:39821 -> 172.17.0.6:5672"},
-            {"pid": "c3", "name": "172.17.0.1:39822 -> 172.17.0.6:5672"},
+            # Shape taken from a real RabbitMQ 4.4.0: each property is [key, type, value].
+            {
+                "pid": "c1",
+                "name": "172.17.0.1:39820 -> 172.17.0.6:5672",
+                "client_properties": [["product", "longstr", "Pika"], ["connection_name", "longstr", "judge-fake-graphinator"]],
+            },
+            {"pid": "c2", "name": "172.17.0.1:39821 -> 172.17.0.6:5672", "client_properties": [["product", "longstr", "Pika"]]},
+            {"pid": "c3", "name": "172.17.0.1:39822 -> 172.17.0.6:5672", "client_properties": [["connection_name", "longstr", "  "]]},
         ],
     )
     names = [c["connection_name"] for c in queue_metrics.consumer_connections("rmq", run=run)["q1"]]
     assert names == ["judge-fake-graphinator", "172.17.0.1:39821 -> 172.17.0.6:5672", "172.17.0.1:39822 -> 172.17.0.6:5672"]
-    assert any("user_provided_name" in c.args[0] for c in run.call_args_list)
+    asked = next(c.args[0] for c in run.call_args_list if c.args[0][7] == "list_connections")
+    assert "client_properties" in asked
+    assert "user_provided_name" not in asked
 
 
 def test_consumer_connections_joins_channel_and_connection() -> None:
@@ -225,13 +232,29 @@ def test_consumer_connections_joins_channel_and_connection() -> None:
     ],
 )
 def test_consumer_connections_unavailable(error: Exception) -> None:
-    assert queue_metrics.consumer_connections("rmq", run=MagicMock(side_effect=error)) is None
+    with pytest.raises(queue_metrics.ConsumerLookupError):
+        queue_metrics.consumer_connections("rmq", run=MagicMock(side_effect=error))
+
+
+def test_consumer_lookup_error_carries_first_line_of_rabbitmqctl_stderr() -> None:
+    error = subprocess.CalledProcessError(64, "docker", stderr="Error (argument validation): Info key(s) x are not supported\nUsage\n...")
+    with pytest.raises(queue_metrics.ConsumerLookupError) as caught:
+        queue_metrics.consumer_connections("rmq", run=MagicMock(side_effect=error))
+    assert str(caught.value) == "Error (argument validation): Info key(s) x are not supported"
+
+
+def test_consumer_lookup_error_masks_secrets_in_stderr() -> None:
+    error = subprocess.CalledProcessError(1, "docker", stderr="failed amqp://user:FAKE-pw-not-real@host/")
+    with pytest.raises(queue_metrics.ConsumerLookupError) as caught:
+        queue_metrics.consumer_connections("rmq", run=MagicMock(side_effect=error))
+    assert "FAKE-pw-not-real" not in str(caught.value)
 
 
 def test_consumer_connections_bad_output_is_unavailable() -> None:
     result = MagicMock()
     result.stdout = "not json"
-    assert queue_metrics.consumer_connections("rmq", run=MagicMock(return_value=result)) is None
+    with pytest.raises(queue_metrics.ConsumerLookupError, match="unexpected"):
+        queue_metrics.consumer_connections("rmq", run=MagicMock(return_value=result))
 
 
 @pytest.mark.parametrize(
