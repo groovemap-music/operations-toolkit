@@ -43,7 +43,11 @@ def check_rabbitmq_queues(interval: float | None = None) -> int:
         time.sleep(interval)
         data = queue_metrics.fetch_queue_metrics(base_url)
         rates = queue_metrics.queue_rates(first, data, time.monotonic() - started)
-        connections = queue_metrics.consumer_connections()
+        lookup_error: str | None = None
+        try:
+            connections = queue_metrics.consumer_connections()
+        except queue_metrics.ConsumerLookupError as error:
+            connections, lookup_error = None, str(error)
 
         if not data:
             print("No consumer queues found!")
@@ -71,10 +75,9 @@ def check_rabbitmq_queues(interval: float | None = None) -> int:
                 print("  Consumer Details:")
                 if connections is None:
                     container = queue_metrics.broker_container()
-                    print(
-                        f"    Unavailable: could not read consumers from broker container '{container}' "
-                        "(docker exec rabbitmqctl failed). Set RABBITMQ_CONTAINER to the broker's container name.",
-                    )
+                    print(f"    Unavailable: could not read consumers from broker container '{container}': {lookup_error}")
+                    if any(text in (lookup_error or "").lower() for text in ("no such container", "is not running")):
+                        print("    Set RABBITMQ_CONTAINER to the broker's container name.")
                     continue
                 for consumer in connections.get(name, []):
                     print(f"    - Tag: {consumer['consumer_tag']}")

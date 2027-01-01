@@ -77,6 +77,7 @@ maintenance recipes are:
 | --- | --- |
 | `just setup` | Install the frozen development environment. |
 | `just format-check` / `just lint` / `just typecheck` | Check formatting, lint, and Python types independently. |
+| `just test-integration` | Start a throwaway RabbitMQ container, attach a named consumer, and run `check-queues` and one peek against it. Needs Docker; CI runs it on every push, `just check` does not. |
 | `just test` / `just coverage` | Run the same unit suite with coverage; `coverage` is the alias used by `check` and CI. |
 | `just contract-check` | Verify both promoted producer contracts and generated bindings against their provenance digests. |
 | `just public-boundary-check` / `just automation-check` | Check public artifacts and immutable GitHub automation. The boundary check reads only files git tracks, and each failure names the file and the rule. |

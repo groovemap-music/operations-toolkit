@@ -3,7 +3,7 @@
 Counts and counters come from the rabbitmq_prometheus ``/metrics/detailed`` endpoint
 (ADR 0017). Consumer connection names are not exposed there, and the management API
 returns neither them nor ``message_stats`` once metrics collection is disabled, so they are
-joined from ``rabbitmqctl`` inside the broker container (verified on RabbitMQ 4.4.0).
+joined from ``rabbitmqctl`` inside the broker container (exercised against a real broker by ``just test-integration``).
 """
 
 from __future__ import annotations
@@ -21,6 +21,7 @@ import requests
 from groovemap_operations._deployment import ConfigurationError
 from groovemap_operations._transport import docker_exec_output, rabbitmq_detailed_metrics
 from groovemap_operations.catalog_contract import DISCOGS_EXCHANGE_PREFIX, MUSICBRAINZ_EXCHANGE_PREFIX
+from groovemap_operations.secrets import redact_secrets
 
 
 DEFAULT_PROMETHEUS_URL = "http://localhost:15692"
@@ -216,29 +217,54 @@ def queue_rates(
     return rates
 
 
+class ConsumerLookupError(Exception):
+    """The consumer lookup through ``docker exec rabbitmqctl`` failed; the message says why."""
+
+
+def _failure_reason(error: Exception) -> str:
+    if isinstance(error, subprocess.CalledProcessError):
+        stderr = error.stderr if isinstance(error.stderr, str) else ""
+        lines = [line.strip() for line in stderr.splitlines() if line.strip()]
+        return redact_secrets(lines[0])[:200] if lines else f"docker exec exited with status {error.returncode}"
+    if isinstance(error, subprocess.TimeoutExpired):
+        return "docker exec timed out"
+    if isinstance(error, OSError):
+        return redact_secrets(str(error))[:200]
+    return "rabbitmqctl returned unexpected output"
+
+
+def _client_set_name(properties: Any) -> str:
+    """Read ``connection_name`` from a connection's ``client_properties`` (rows of key, type, value)."""
+    for entry in properties or []:
+        if isinstance(entry, list) and len(entry) == 3 and entry[0] == "connection_name":
+            return str(entry[2]).strip()
+    return ""
+
+
 def consumer_connections(
     container: str | None = None,
     *,
     run: Any = subprocess.run,
-) -> dict[str, list[dict[str, str]]] | None:
-    """Map queue name to its consumers' tags and connection names, or None if unavailable.
+) -> dict[str, list[dict[str, str]]]:
+    """Map queue name to its consumers' tags and connection names.
 
     Joins ``list_consumers`` (queue, channel pid, tag) with ``list_channels`` (channel pid,
-    connection pid) and ``list_connections`` (connection pid, ``user_provided_name``, address
-    ``name``). All three read broker state directly and need no credentials. A connection's
-    ``connection_name`` is the name its client set (``user_provided_name``), or the address pair
-    only when the client set none.
+    connection pid) and ``list_connections`` (connection pid, address ``name``,
+    ``client_properties``). All three read broker state directly and need no credentials.
+    A connection's ``connection_name`` is the ``connection_name`` its client set in
+    ``client_properties`` (RabbitMQ 4.4.0 has no ``user_provided_name`` column), or the address
+    pair only when the client set none. Raises ``ConsumerLookupError`` with the first line of
+    rabbitmqctl's error when the lookup fails.
     """
     container = container or broker_container()
     try:
         consumers = _ctl_json(run, container, "list_consumers", "queue_name", "channel_pid", "consumer_tag")
         channels = _ctl_json(run, container, "list_channels", "pid", "connection")
-        connections = _ctl_json(run, container, "list_connections", "pid", "user_provided_name", "name")
-    except subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError, ValueError, KeyError, TypeError:
-        return None
+        connections = _ctl_json(run, container, "list_connections", "pid", "name", "client_properties")
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError, ValueError, KeyError, TypeError) as error:
+        raise ConsumerLookupError(_failure_reason(error)) from error
     connection_of_channel = {row["pid"]: row["connection"] for row in channels}
-    # rabbitmqctl reports an unset user_provided_name as null, an empty string or a missing key.
-    name_of_connection = {row["pid"]: str(row.get("user_provided_name") or "").strip() or row["name"] for row in connections}
+    name_of_connection = {row["pid"]: _client_set_name(row.get("client_properties")) or row["name"] for row in connections}
     result: dict[str, list[dict[str, str]]] = {}
     for row in consumers:
         connection = connection_of_channel.get(row["channel_pid"], "")

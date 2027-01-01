@@ -28,6 +28,11 @@ test:
 
 coverage: test
 
+# Needs Docker and the RabbitMQ image: starts a throwaway broker container and removes it.
+# CI runs this on every push (integration-command); `check` leaves it out.
+test-integration:
+    uv run pytest -m integration --no-cov tests/integration
+
 contract-check:
     uv run python scripts/check-contracts.py
 

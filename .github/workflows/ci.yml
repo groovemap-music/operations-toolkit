@@ -25,6 +25,7 @@ jobs:
       secret-scan-command: just secret-scan
       package-command: just build
       install-command: just install-check
+      integration-command: just test-integration
       coverage-files: coverage.xml
       coverage-flags: python,operations
       upload-codecov: true
