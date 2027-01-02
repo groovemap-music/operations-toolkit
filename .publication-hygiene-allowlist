@@ -2,7 +2,8 @@
 # docs/extraction.md: commit 15be6ff, already reachable from the published main, recorded a
 # workstation path in this file. The current text carries none; history cannot be rewritten
 # without the separately approved cutover in docs/history-rewrite-gate.md.
-# TODO: once the pinned automation supports blob entries (automation epic izc4, not yet
-# released), replace this path entry with 'blob: <sha> <reason>' so only that historical blob is
-# exempt. Until then tests/test_public_boundary.py re-scans the file's current text unallowlisted.
+# The pinned script accepts whole paths only. tests/test_public_boundary.py scans every historic
+# version of the file unallowlisted and fails unless the only one that trips the rules is blob
+# aff440554f5c3a45e84311825c08df07164f70eb. TODO: when the pinned automation supports blob entries
+# (automation epic izc4, not yet released), replace this path with a blob entry.
 docs/extraction.md

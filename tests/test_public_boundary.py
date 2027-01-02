@@ -90,3 +90,45 @@ def test_allowlisted_extraction_doc_still_passes_hygiene_rules(tmp_path: Path) -
     )
 
     assert result.returncode == 0, result.stderr
+
+
+#: The one blob of docs/extraction.md that carries a workstation path (commit 15be6ff). The allowlist can
+#: only name a path, so this test is what keeps the exemption to that blob.
+EXEMPT_EXTRACTION_BLOB = "aff440554f5c3a45e84311825c08df07164f70eb"
+
+
+def test_only_the_reviewed_historic_blob_of_the_extraction_doc_needs_the_exemption(tmp_path: Path) -> None:
+    """Scan every version of docs/extraction.md with no allowlist; only the recorded blob may fail."""
+    root = Path(__file__).resolve().parents[1]
+    common = subprocess.run(
+        ["git", "-C", str(root), "rev-parse", "--path-format=absolute", "--git-common-dir"], capture_output=True, text=True, check=True
+    ).stdout.strip()
+    scripts = sorted((Path(common) / "publication-hygiene").glob("*.py"))
+    if not scripts:
+        pytest.skip("publication-hygiene script not fetched; run: just hygiene --fetch")
+    commits = subprocess.run(
+        ["git", "-C", str(root), "log", "--format=%H", "--", "docs/extraction.md"], capture_output=True, text=True, check=True
+    ).stdout.split()
+    blobs = set()
+    for commit in commits:
+        shown = subprocess.run(["git", "-C", str(root), "rev-parse", f"{commit}:docs/extraction.md"], capture_output=True, text=True)
+        if shown.returncode == 0:  # a commit that deleted the file has no blob
+            blobs.add(shown.stdout.strip())
+    if EXEMPT_EXTRACTION_BLOB not in blobs:
+        pytest.skip("history is shallow or was rewritten: the exempt blob is not reachable")
+    empty = tmp_path / "empty-allowlist"
+    empty.write_text("")
+    failing = set()
+    for blob in sorted(blobs):
+        repo = tmp_path / blob
+        (repo / "docs").mkdir(parents=True)
+        content = subprocess.run(["git", "-C", str(root), "cat-file", "blob", blob], capture_output=True, check=True).stdout
+        (repo / "docs/extraction.md").write_bytes(content)
+        subprocess.run(["git", "init", "--quiet", str(repo)], check=True)
+        subprocess.run(["git", "-C", str(repo), "add", "docs/extraction.md"], check=True)
+        result = subprocess.run(
+            [sys.executable, "-I", "-B", str(scripts[-1]), "--repo", str(repo), "--allowlist", str(empty)], capture_output=True, text=True
+        )
+        if result.returncode != 0:
+            failing.add(blob)
+    assert failing == {EXEMPT_EXTRACTION_BLOB}

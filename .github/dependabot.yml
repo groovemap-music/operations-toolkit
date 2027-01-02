@@ -30,3 +30,15 @@ updates:
       uv-version:
         applies-to: version-updates
         patterns: ["*"]
+  - package-ecosystem: docker-compose
+    directory: /tests/integration
+    schedule:
+      interval: weekly
+      day: monday
+    labels: [dependencies, docker]
+    open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
+    groups:
+      integration-images:
+        patterns: ["*"]

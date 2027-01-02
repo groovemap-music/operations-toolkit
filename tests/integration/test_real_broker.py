@@ -25,6 +25,7 @@ import pytest
 
 from groovemap_operations import check_queues, debug_message, queue_metrics
 from groovemap_operations.catalog_contract import AMQP_QUEUE_PREFIX_GRAPHINATOR
+from tests.integration.images import image_for
 
 
 if TYPE_CHECKING:
@@ -32,8 +33,8 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.integration
 
-# The image the reference deployment pins (deployment/docker-compose.yml); override to test another.
-PINNED_IMAGE = "rabbitmq:4-management@sha256:55a4d0c7057da93a9888eaba861745a673c863b6fd161e2bb01f0de4802c1df5"
+# The image comes from tests/integration/compose.yml, which Dependabot watches; override to test another.
+PINNED_IMAGE = image_for("rabbitmq")
 IMAGE = os.environ.get("GROOVEMAP_RABBITMQ_TEST_IMAGE", PINNED_IMAGE)
 FAKE_USER = "fake-integration-user"
 FAKE_PASSWORD = "fake-integration-password-not-real"  # nosec B105
@@ -42,8 +43,10 @@ QUEUE = f"{AMQP_QUEUE_PREFIX_GRAPHINATOR}-artists"
 UNNAMED_QUEUE = f"{AMQP_QUEUE_PREFIX_GRAPHINATOR}-releases"  # consumed by a connection that sets no name
 PEEK_QUEUE = f"{AMQP_QUEUE_PREFIX_GRAPHINATOR}-labels"  # has a message and no consumer
 PULL_TIMEOUT_SECONDS = 900
-# The deployment's settings (deployment/docker-compose.yml, rabbitmq service). Keep them in step by hand:
-# nothing in this repository can read that file from CI.
+# Settings copied by hand from the deployment's rabbitmq service (deployment/docker-compose.yml), because
+# nothing in this repository can read that file from CI: the two -rabbitmq_* options below and the
+# `rabbitmq_prometheus` plugin. RABBITMQ_DEFAULT_QUEUE_TYPE is set too but has no effect on 4.4.0, so the
+# queues that need a type declare it themselves. docs/integration-tests.md lists these.
 DEPLOYMENT_ERL_ARGS = "-rabbitmq_management_agent disable_metrics_collector true -rabbitmq_prometheus return_per_object_metrics true"
 
 
@@ -173,6 +176,8 @@ def test_monitor_queues_refreshes_and_stops_cleanly(broker: dict[str, str | int]
         stderr=subprocess.STDOUT,
         text=True,
         env=os.environ.copy(),
+        # A shell background job ignores SIGINT and the child inherits that: restore the default.
+        preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL),
     )
     lines: list[str] = []
     refreshed = threading.Event()
@@ -207,10 +212,17 @@ def test_peek_leaves_a_quorum_queue_unchanged_and_only_raises_the_acquired_count
         message = debug_message.get_message_from_queue(PEEK_QUEUE, "127.0.0.1", FAKE_USER, FAKE_PASSWORD, int(broker["amqp"]))
         assert message is not None
         assert message["name"] == "fake label"
-    counts = _docker("exec", str(broker["name"]), "rabbitmqctl", "--quiet", "--formatter", "json", "list_queues", "name", "messages", "type").stdout
-    rows = {row["name"]: row for row in json.loads(counts)}
-    assert rows[PEEK_QUEUE]["messages"] == 1
-    assert rows[PEEK_QUEUE]["type"] == "quorum"
+    # Read the count with a passive declare on its own connection, once the peek connections are closed.
+    # `rabbitmqctl list_queues` reads quorum-queue counters that are refreshed every few seconds, so
+    # straight after the peeks it can still say 0.
+    connection = pika.BlockingConnection(_parameters(broker))
+    try:
+        declared = connection.channel().queue_declare(PEEK_QUEUE, passive=True)
+        assert declared.method.message_count == 1
+    finally:
+        connection.close()
+    types = _docker("exec", str(broker["name"]), "rabbitmqctl", "--quiet", "--formatter", "json", "list_queues", "name", "type").stdout
+    assert {row["name"]: row["type"] for row in json.loads(types)}[PEEK_QUEUE] == "quorum"
     # The README says a completed peek raises x-acquired-count and never x-delivery-count.
     connection = pika.BlockingConnection(_parameters(broker))
     try:
