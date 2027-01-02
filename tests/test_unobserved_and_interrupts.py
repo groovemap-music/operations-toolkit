@@ -188,3 +188,73 @@ def test_compose_ps_timeout_is_an_observation_error() -> None:
         pytest.raises(ObservationError, match="timed out"),
     ):
         _services.compose_service_states()
+
+
+def _with_config(ps: str, enabled: str | Exception, logs: dict[str, str]):
+    base = _run_factory(ps, logs)
+
+    def run(argv, **kwargs):
+        if "config" in argv:
+            if isinstance(enabled, Exception):
+                raise enabled
+            return MagicMock(stdout=enabled)
+        return base(argv, **kwargs)
+
+    return run
+
+
+_DEFAULTS = ["extractor-discogs", "extractor-musicbrainz"]
+_DISCOGS_ONLY_PS = _ps({"Service": "extractor-discogs", "State": "running"})
+
+
+def test_default_service_behind_a_profile_that_is_off_is_not_a_failure(capsys, monkeypatch) -> None:
+    monkeypatch.delenv("GROOVEMAP_SERVICES", raising=False)
+    run = _with_config(_DISCOGS_ONLY_PS, "extractor-discogs\n", {"extractor-discogs": "INFO ok"})
+    with patch.object(check_errors.subprocess, "run", side_effect=run):
+        unreadable = check_errors._run(_DEFAULTS, 5)
+    out = capsys.readouterr().out
+    assert unreadable == []
+    assert "not enabled in this Compose project" in out
+    assert out.count("No errors found") == 1
+
+
+def test_enabled_service_without_a_container_is_still_a_failure(capsys, monkeypatch) -> None:
+    monkeypatch.delenv("GROOVEMAP_SERVICES", raising=False)
+    run = _with_config(_DISCOGS_ONLY_PS, "extractor-discogs\nextractor-musicbrainz\n", {"extractor-discogs": "INFO ok"})
+    with patch.object(check_errors.subprocess, "run", side_effect=run):
+        assert check_errors._run(_DEFAULTS, 5) == ["extractor-musicbrainz"]
+    assert "✗ no container" in capsys.readouterr().out
+
+
+def test_a_service_named_in_groovemap_services_is_always_strict(monkeypatch) -> None:
+    monkeypatch.setenv("GROOVEMAP_SERVICES", "extractor-discogs extractor-musicbrainz")
+    run = _with_config(_DISCOGS_ONLY_PS, "extractor-discogs\n", {"extractor-discogs": "INFO ok"})
+    with patch.object(check_errors.subprocess, "run", side_effect=run):
+        assert check_errors._run(_DEFAULTS, 5) == ["extractor-musicbrainz"]
+
+
+@pytest.mark.parametrize("enabled", ["", "some-other-service\n", subprocess.CalledProcessError(1, ["docker"], stderr="WARN value=secret\n")])
+def test_no_enabled_default_or_unreadable_config_stays_strict(enabled, monkeypatch) -> None:
+    monkeypatch.delenv("GROOVEMAP_SERVICES", raising=False)
+    run = _with_config("", enabled, {})
+    with patch.object(check_errors.subprocess, "run", side_effect=run):
+        assert check_errors._run(_DEFAULTS, 5) == _DEFAULTS
+
+
+def test_system_monitor_does_not_fail_a_default_service_behind_an_off_profile(capsys, monkeypatch) -> None:
+    monkeypatch.delenv("GROOVEMAP_SERVICES", raising=False)
+    monkeypatch.setattr(system_monitor, "log_services", lambda: _DEFAULTS)
+    containers = [{"Service": "extractor-discogs", "State": "running"}]
+    with (
+        patch.object(system_monitor, "get_docker_stats", return_value=containers),
+        patch.object(system_monitor, "get_queue_stats", return_value=[]),
+        patch.object(system_monitor, "check_neo4j_status", return_value="ok"),
+        patch.object(system_monitor, "check_postgres_status", return_value="ok"),
+        patch.object(system_monitor, "get_service_logs", return_value="INFO ok"),
+        patch.object(system_monitor.subprocess, "run", side_effect=_with_config("", "extractor-discogs\n", {})),
+    ):
+        rc = system_monitor.monitor_system()
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "extractor-musicbrainz: not enabled in this Compose project" in out
+    assert "No recent errors found in service logs" in out  # every enabled service was read and is clean

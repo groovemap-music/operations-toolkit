@@ -283,5 +283,8 @@ class _EveryServiceRuns(dict):
 @pytest.fixture(autouse=True)
 def _compose_reports_running_containers() -> Iterator[None]:
     """These tests are about the log scan; the container-state tests live in test_unobserved_and_interrupts."""
-    with patch.object(check_errors._services, "compose_service_states", return_value=_EveryServiceRuns()):
+    with (
+        patch.object(check_errors._services, "compose_service_states", return_value=_EveryServiceRuns()),
+        patch.object(check_errors._services, "enabled_services", return_value=None),
+    ):
         yield

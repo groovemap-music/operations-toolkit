@@ -34,6 +34,14 @@ error, exception, traceback, and processing-failure patterns.
   `[error]`/`[critical]`, a traceback, an exception name, `Failed to process` or a `❌` line. The
   word "error" or "Failed" inside an informational line (`errors=0`, `0 Failed, 500 OK`,
   `MIRROR_ERRORS=0`) does not count.
+- With the default service list (`GROOVEMAP_SERVICES` unset), a default service that has no
+  container and is not enabled in the Compose project (for example the MusicBrainz services
+  behind an optional `musicbrainz` profile on a Discogs-only install) prints `not enabled in this
+  Compose project` and is not a failure. The enabled names come from `docker compose config
+  --services`; only the names are read, and the rendered configuration is never printed. A
+  service that is enabled but has no container, a service named in `GROOVEMAP_SERVICES`, a
+  project where no default service is enabled (wrong project or directory), and a failed
+  `config` call all stay failures (exit status 1).
 - Each service is reported as one of four different things, never as `No errors found` unless
   its container is running and its logs were read: `no container` (the service has none, or is
   not defined), `not running (<state>)` (a stopped container; its logs are still scanned),

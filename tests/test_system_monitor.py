@@ -589,5 +589,8 @@ def _every_service_runs() -> Iterator[None]:
         def __contains__(self, key: object) -> bool:
             return True
 
-    with patch.object(system_monitor._services, "service_states", return_value=Running()):
+    with (
+        patch.object(system_monitor._services, "service_states", return_value=Running()),
+        patch.object(system_monitor._services, "enabled_services", return_value=None),
+    ):
         yield

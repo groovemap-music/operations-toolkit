@@ -82,9 +82,15 @@ def _run(services: list[str], time_window: int) -> list[str]:
     except ObservationError as e:
         states, states_problem = None, str(e)
 
+    not_enabled = _services.not_enabled_defaults(services, states) if states is not None else set()
+
     for service in services:
         print(f"\n{mark('📋')}{service.upper()}")
         print("-" * 40)
+
+        if service in not_enabled:
+            print(f"  {_services.NOT_ENABLED}")
+            continue
 
         state_text = _services.describe_state(states.get(service)) if states is not None else None
         if states is None:

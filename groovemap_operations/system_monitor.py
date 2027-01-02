@@ -303,7 +303,11 @@ def monitor_system() -> int:
         services = []
         unobserved.append("service logs")
     states = _services.service_states(containers) if containers is not None else None
+    not_enabled = _services.not_enabled_defaults(services, states) if states is not None else set()
     for service in services:
+        if service in not_enabled:
+            print(f"\n  {service}: {_services.NOT_ENABLED}")
+            continue
         if states is not None:
             problem_text = _services.describe_state(states.get(service))
             if problem_text is not None:
