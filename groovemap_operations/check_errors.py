@@ -4,20 +4,20 @@ import re
 import subprocess  # nosec B404
 import sys
 
-from groovemap_operations._cli import bounded_int, build_parser
+from groovemap_operations import _logscan, _services
+from groovemap_operations._cli import bounded_int, build_parser, interruptible
 from groovemap_operations._deployment import ConfigurationError, log_services
 from groovemap_operations._terminal import mark
 from groovemap_operations._transport import DockerUnavailableError, ObservationError, command_failure, docker_compose_output
 from groovemap_operations.secrets import redact_secrets
 
 
-_COMPOSE_PREFIX = re.compile(r"^[\w.-]+\s*\|\s*")
 _TIMESTAMP = re.compile(r"^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?:Z|[+-]\d{2}:?\d{2})?\s*(?:-\s*)?")
 
 
 def strip_log_prefix(line: str) -> str:
     """Drop the Compose service prefix and the leading timestamp so identical messages group together."""
-    line = _COMPOSE_PREFIX.sub("", line.strip(), count=1)
+    line = _logscan.COMPOSE_PREFIX.sub("", line.strip(), count=1)
     return _TIMESTAMP.sub("", line, count=1).strip()
 
 
@@ -32,18 +32,7 @@ def check_service_errors(service: str, time_window: int = 60) -> list[str]:
         logs = docker_compose_output(subprocess.run, "logs", service, f"--since={time_window}m")
         errors = []
 
-        error_patterns = [
-            r"\bERROR\b",
-            r"Failed to process",
-            r"Exception",
-            r"Traceback",
-        ]
-
-        for line in logs.split("\n"):
-            for pattern in error_patterns:
-                if re.search(pattern, line):
-                    errors.append(redact_secrets(strip_log_prefix(line)))
-                    break
+        errors = [redact_secrets(strip_log_prefix(line)) for line in logs.split("\n") if _logscan.is_error_line(line)]
 
         return errors
 
@@ -56,6 +45,7 @@ def check_service_errors(service: str, time_window: int = 60) -> list[str]:
 MAX_MINUTES = 525_600
 
 
+@interruptible
 def main() -> None:
     parser = build_parser("groovemap-check-errors", "Scan the consumer and extractor service logs for errors (services: GROOVEMAP_SERVICES).")
     parser.add_argument(
@@ -69,26 +59,49 @@ def main() -> None:
         print(f"Error: {e}", file=sys.stderr)
         sys.exit(1)
     if unreadable:
-        print(f"Error: could not read logs for {len(unreadable)} of {len(services)} services: {', '.join(unreadable)}", file=sys.stderr)
+        print(
+            f"Error: could not confirm {len(unreadable)} of {len(services)} services (no container, not running or logs unreadable): {', '.join(unreadable)}",
+            file=sys.stderr,
+        )
         sys.exit(1)
 
 
 def _run(services: list[str], time_window: int) -> list[str]:
-    """Print the report and return the services whose logs could not be read."""
+    """Print the report and return the services that have no container, are not running, or whose logs could not be read."""
     print(f"Checking for errors in the last {time_window} minutes...")
     print("=" * 80)
 
     total_errors = 0
     unreadable: list[str] = []
 
+    # One read of every container, stopped ones included: a service with no container has no
+    # logs, and Compose reports that the same way as an empty log.
+    try:
+        states: dict[str, str] | None = _services.compose_service_states()
+        states_problem = ""
+    except ObservationError as e:
+        states, states_problem = None, str(e)
+
     for service in services:
         print(f"\n{mark('📋')}{service.upper()}")
         print("-" * 40)
 
+        state_text = _services.describe_state(states.get(service)) if states is not None else None
+        if states is None:
+            unreadable.append(service)
+            print(f"  ✗ Could not read logs: {states_problem}")
+            continue
+        if state_text is not None:
+            unreadable.append(service)
+            print(f"  ✗ {state_text}")
+            if service not in states:
+                continue  # no container, so there are no logs to read
+
         try:
             errors = check_service_errors(service, time_window)
         except ObservationError as e:
-            unreadable.append(service)
+            if service not in unreadable:
+                unreadable.append(service)
             print(f"  ✗ Could not read logs: {e}")
             continue
 
@@ -111,12 +124,14 @@ def _run(services: list[str], time_window: int) -> list[str]:
             for error_msg, count in sorted(error_counts.items(), key=lambda x: x[1], reverse=True):
                 print(f"  • {error_msg} (x{count})")
                 total_errors += count
-        else:
+        elif state_text is None:
             print(f"  {mark('✅')}No errors found")
 
     print("\n" + "=" * 80)
     if unreadable:
-        print(f"Total errors found: {total_errors} (logs unreadable for {len(unreadable)} of {len(services)} services)")
+        print(
+            f"Total errors found: {total_errors} ({len(unreadable)} of {len(services)} services not confirmed: no container, not running or logs unreadable)"
+        )
     else:
         print(f"Total errors found: {total_errors}")
 

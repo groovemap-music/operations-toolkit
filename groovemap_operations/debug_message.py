@@ -7,7 +7,7 @@ from typing import Any, cast
 
 import pika
 
-from groovemap_operations._cli import build_parser
+from groovemap_operations._cli import build_parser, interruptible
 from groovemap_operations._deployment import AmqpEndpoint, ConfigurationError, amqp_endpoint
 from groovemap_operations._terminal import mark
 from groovemap_operations._transport import describe_error
@@ -278,6 +278,7 @@ _MUSICBRAINZ_TYPES = ["artists", "labels", "release-groups", "releases"]
 _BRAINZ_CONSUMERS = {"brainzgraphinator", "brainztableinator"}
 
 
+@interruptible
 def main() -> None:
     parser = build_parser("groovemap-debug-message", "Peek at one message in a consumer queue and check its shape.")
     parser.add_argument("queue_type", help=f"Discogs: {', '.join(_DISCOGS_TYPES)}; MusicBrainz: {', '.join(_MUSICBRAINZ_TYPES)}")

@@ -7,7 +7,7 @@ import time
 import requests
 
 from groovemap_operations import queue_metrics
-from groovemap_operations._cli import build_parser
+from groovemap_operations._cli import build_parser, interruptible
 from groovemap_operations._deployment import ConfigurationError
 from groovemap_operations._transport import describe_error
 
@@ -83,6 +83,11 @@ def check_rabbitmq_queues(interval: float | None = None) -> int:
                     print(f"    - Tag: {consumer['consumer_tag']}")
                     print(f"      Connection: {consumer['connection_name']}")
 
+    except queue_metrics.NotMetricsError:
+        return _error(
+            f"Error: HTTP 200 from {queue_metrics.display_endpoint(base_url)}, but the body is not Prometheus metrics",
+            "\nA proxy sign-in page or the wrong port gives this. Check RABBITMQ_PROMETHEUS_URL.",
+        )
     except requests.ConnectionError:
         return _error(
             f"Error: Could not connect to RabbitMQ Prometheus endpoint at {queue_metrics.display_endpoint(base_url)}",
@@ -111,8 +116,9 @@ def check_rabbitmq_queues(interval: float | None = None) -> int:
     return 0
 
 
+@interruptible
 def main() -> None:
-    """Run the queue check CLI; exit 2 on an invalid setting, 1 when the endpoint could not be read."""
+    """Run the queue check CLI; exit 2 on an invalid setting, 1 when the endpoint could not be read, 130 on Ctrl+C."""
     build_parser("groovemap-check-queues", "Report the status of every consumer queue; exits 1 when the broker cannot be read.").parse_args()
     try:
         # Read before the first sample: a bad interval is a usage error, not a broker failure.

@@ -9,8 +9,8 @@ from typing import TYPE_CHECKING, Any
 
 import requests
 
-from groovemap_operations import queue_metrics
-from groovemap_operations._cli import build_parser
+from groovemap_operations import _logscan, _services, queue_metrics
+from groovemap_operations._cli import build_parser, interruptible
 from groovemap_operations._deployment import ConfigurationError, log_services, neo4j_container, postgres_container
 from groovemap_operations._terminal import mark
 from groovemap_operations._transport import DockerUnavailableError, ObservationError, command_failure, docker_compose_output, docker_run
@@ -28,9 +28,9 @@ if TYPE_CHECKING:
 
 
 def get_docker_stats() -> list[dict[str, Any]]:
-    """Get the Compose project's containers; an empty list means the project has none running."""
+    """Get the Compose project's containers, stopped ones included; an empty list means it has none."""
     try:
-        output = docker_compose_output(subprocess.run, "ps", "--format", "json").strip()
+        output = docker_compose_output(subprocess.run, "ps", "-a", "--format", "json").strip()
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
         raise ObservationError(command_failure(e)) from e
     try:
@@ -294,24 +294,37 @@ def monitor_system() -> int:
     print("-" * 40)
     error_found = False
     unreadable: list[str] = []
+    not_running: list[str] = []
+    clean: list[str] = []
     try:
         services = log_services()
     except ConfigurationError as e:
         print(f"  Unable to read service logs: {e}")
         services = []
         unobserved.append("service logs")
+    states = _services.service_states(containers) if containers is not None else None
     for service in services:
+        if states is not None:
+            problem_text = _services.describe_state(states.get(service))
+            if problem_text is not None:
+                not_running.append(service)
+                print(f"\n  {service}: {problem_text}")
+                if service not in states:
+                    continue  # no container, so there are no logs to read
         try:
             logs = get_service_logs(service, 50)
         except DockerUnavailableError as e:
             print(f"  Docker unavailable: {e}")
             unreadable = services
+            clean.clear()
             break
         except ObservationError as e:
             unreadable.append(service)
             print(f"\n  {service}: could not read logs: {e}")
             continue
-        errors = [redact_secrets(line) for line in logs.split("\n") if "ERROR" in line or "Failed" in line]
+        errors = [redact_secrets(line) for line in logs.split("\n") if _logscan.is_error_line(line)]
+        if not errors and service not in not_running:
+            clean.append(service)
         if errors:
             error_found = True
             print(f"\n  {service}:")
@@ -320,7 +333,11 @@ def monitor_system() -> int:
 
     if unreadable:
         unobserved.append(f"logs of {len(unreadable)} of {len(services)} services")
-    elif services and not error_found:
+    if not_running:
+        unobserved.append(f"{len(not_running)} of {len(services)} services not running ({', '.join(not_running)})")
+    if clean and (unreadable or not_running):
+        print(f"\n  Clean (no errors in the last 50 lines): {', '.join(clean)}")
+    if services and not unreadable and not not_running and not error_found:
         print("  No recent errors found in service logs")
 
     print("\n" + "=" * 80)
@@ -338,8 +355,9 @@ def _unavailable(heading: str, problem: str | None) -> str:
     return f"{heading}: {problem}"
 
 
+@interruptible
 def main() -> None:
-    """Run the system monitor CLI; exit 1 when any section could not be observed."""
+    """Run the system monitor CLI; exit 1 when any section could not be observed, 130 on Ctrl+C."""
     build_parser(
         "groovemap-system-monitor", "Report host, container, queue and log health; exits 1 when any section cannot be observed."
     ).parse_args()
