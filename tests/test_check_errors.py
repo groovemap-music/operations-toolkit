@@ -263,10 +263,13 @@ def test_main_refuses_an_invalid_service_list_before_running_docker(
     with patch.object(check_errors.subprocess, "run") as run, pytest.raises(SystemExit) as exit_info:
         check_errors.main()
 
-    assert exit_info.value.code == 1
+    assert exit_info.value.code == 2
     run.assert_not_called()
     captured = capsys.readouterr()
-    assert captured.err == "Error: GROOVEMAP_SERVICES has an invalid Docker name '--since=999m'\n"
+    assert (
+        captured.err
+        == "Error: GROOVEMAP_SERVICES has an invalid Docker name: it must start with a letter or digit and hold only letters, digits, '_', '.' and '-'\n"
+    )
     assert "Checking for errors" not in captured.out
 
 

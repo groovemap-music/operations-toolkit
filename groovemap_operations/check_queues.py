@@ -118,11 +118,12 @@ def check_rabbitmq_queues(interval: float | None = None) -> int:
 
 @interruptible
 def main() -> None:
-    """Run the queue check CLI; exit 2 on an invalid setting, 1 when the endpoint could not be read, 130 on Ctrl+C."""
+    """Run the queue check CLI; exit 2 on an invalid setting (interval or container name), 1 when the endpoint could not be read, 130 on Ctrl+C."""
     build_parser("groovemap-check-queues", "Report the status of every consumer queue; exits 1 when the broker cannot be read.").parse_args()
     try:
-        # Read before the first sample: a bad interval is a usage error, not a broker failure.
+        # Read before the first sample: a bad setting is a usage error, not a broker failure.
         interval = queue_metrics.sample_interval()
+        queue_metrics.broker_container()
     except ConfigurationError as e:
         print(f"Error: {e}", file=sys.stderr)
         sys.exit(2)

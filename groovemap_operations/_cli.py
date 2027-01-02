@@ -25,9 +25,15 @@ def package_version() -> str:
         return "unknown"
 
 
-def build_parser(prog: str, description: str) -> argparse.ArgumentParser:
-    """One parser per command, named after the installed command rather than its module file."""
-    parser = argparse.ArgumentParser(prog=prog, description=description)
+CONFIGURATION_EPILOG = "Configuration: environment variables, listed in docs/configuration.md."
+
+
+def build_parser(prog: str, description: str, epilog: str = CONFIGURATION_EPILOG) -> argparse.ArgumentParser:
+    """One parser per command, named after the installed command rather than its module file.
+
+    Every ``--help`` ends by pointing at the configuration page, because the settings are environment variables.
+    """
+    parser = argparse.ArgumentParser(prog=prog, description=description, epilog=epilog)
     parser.add_argument("--version", action="version", version=f"{prog} {package_version()}")
     return parser
 

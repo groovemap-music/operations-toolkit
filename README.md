@@ -10,8 +10,7 @@ report:
 - container health;
 - database statistics (Neo4j and PostgreSQL).
 
-`groovemap-debug-message` is the narrow stateful exception: it gets and immediately requeues
-one delivery, which can affect delivery order. The tools do not purge queues, modify
+`groovemap-debug-message` is the narrow stateful exception. Changes state: gets and requeues one message, which can change delivery order. The tools do not purge queues, modify
 databases, restart services, or publish deployment configuration.
 
 ## Quick start
@@ -25,6 +24,10 @@ mise install
 just setup
 just healthcheck python       # exit code 0 if a process with that executable name is running, 1 if not
 ```
+
+To use the commands without a checkout, install the wheel that `just build` writes to `dist/`, for example
+`uv tool install dist/groovemap_operations_toolkit-<version>-py3-none-any.whl` (Python 3.14 is required);
+the six `groovemap-*` commands are then on your `PATH`.
 
 Commands that inspect a deployment run from that deployment's Compose project directory, with
 the [configuration](docs/configuration.md) set in your environment. A bare `uv run` only finds
@@ -52,7 +55,7 @@ Docker Compose reports `no configuration file provided`.
 | `groovemap-check-errors` | Summarize recent error-shaped service log lines. |
 | `groovemap-check-queues` | Print a point-in-time RabbitMQ queue snapshot. |
 | `groovemap-monitor-queues` | Refresh RabbitMQ queue counts until interrupted. |
-| `groovemap-debug-message` | Peek at one catalog message, requeue it, and validate its shape. |
+| `groovemap-debug-message` | Changes state: gets and requeues one message, which can change delivery order. Peeks at one catalog message, requeues it, and validates its shape. Avoid on production queues. |
 | `groovemap-healthcheck` | Report whether a matching process is present. |
 | `groovemap-system-monitor` | Combine container, queue, graph, relational, and log observations. |
 
@@ -75,7 +78,7 @@ maintenance recipes are:
 
 | Recipe | Contract |
 | --- | --- |
-| `just setup` | Install the frozen development environment. |
+| `just setup` | Install the frozen development environment, then fetch the publication-hygiene script. If the fetch fails the install stands and `setup` prints what is missing and how to get it (`just hygiene --fetch`); under CI it fails. |
 | `just format-check` / `just lint` / `just typecheck` | Check formatting, lint, and Python types independently. |
 | `just test-integration` | Start a throwaway RabbitMQ container, attach a named consumer, and run `check-queues` and one peek against it. Needs Docker; CI runs it on every push, `just check` does not. |
 | `just test` / `just coverage` | Run the same unit suite with coverage; `coverage` is the alias used by `check` and CI. |
@@ -83,7 +86,7 @@ maintenance recipes are:
 | `just public-boundary-check` / `just automation-check` | Check public artifacts and immutable GitHub automation. The boundary check reads only files git tracks, and each failure names the file and the rule. |
 | `just build` / `just install-check` | Build distributions and verify the wheel in an isolated environment. |
 | `just license-check` / `just secret-scan` / `just bump-preview` | Check licenses, Git history and worktree secrets, and version consistency. |
-| `just hygiene --base origin/main` | Repository extension: run the publication-hygiene script CI runs at the automation revision `reusable-ci.yml` pins. `just setup` fetches it (`just hygiene --fetch`) only after `scripts/verify_automation_pin.py` confirms the pinned SHA is the commit its `# vX.Y.Z` tag peels to in `groovemap-music/automation`; `check` runs it offline, and when it is not fetched and verified `check` warns and skips it locally but fails under CI (`CI=true`). `just release-dry-run` always requires it. |
+| `just hygiene --base origin/main` | Repository extension: run the publication-hygiene script CI runs at the automation revision `reusable-ci.yml` pins. `just setup` fetches it (`just hygiene --fetch`; a failed fetch is a warning locally, an error under CI) only after `scripts/verify_automation_pin.py` confirms the pinned SHA is the commit its `# vX.Y.Z` tag peels to in `groovemap-music/automation`; `check` runs it offline, and when it is not fetched and verified `check` warns and skips it locally but fails under CI (`CI=true`). `just release-dry-run` always requires it. |
 | `just check` | Run every credential-free validation capability above. |
 | `just audit` | Run the separate, network-backed vulnerability audit. |
 | `just format` | Rewrite tracked Python formatting and apply safe Ruff fixes locally. |
@@ -99,7 +102,7 @@ therefore the same coverage floor.
 Running bare `just` lists those recipes plus the six operator wrappers documented in the
 [command reference](groovemap_operations/README.md): `just check-errors`, `just check-queues`,
 `just monitor-queues`, `just healthcheck`, and `just system-monitor` are observational;
-`just debug-message` performs the documented get-and-requeue operation. Unlike the other
+`just debug-message` is the stateful one. Changes state: gets and requeues one message, which can change delivery order. Unlike the other
 recipes, these six run in the directory `just` is invoked from; see [Quick start](#quick-start).
 
 ## Safe configuration

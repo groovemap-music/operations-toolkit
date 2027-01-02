@@ -530,7 +530,10 @@ def test_an_invalid_container_name_is_that_sections_failure(variable: str, check
     monkeypatch.setenv(variable, "--privileged")
     with (
         patch.object(system_monitor.subprocess, "run") as run,
-        pytest.raises(ObservationError, match=rf"^{variable} has an invalid Docker name '--privileged'$"),
+        pytest.raises(
+            ObservationError,
+            match=rf"^{variable} has an invalid Docker name: it\ must\ start\ with\ a\ letter\ or\ digit\ and\ hold\ only\ letters,\ digits,\ '_',\ '\.'\ and\ '\-'$",
+        ),
     ):
         getattr(system_monitor, check)()
     run.assert_not_called()
@@ -573,7 +576,10 @@ def test_monitor_system_reports_an_invalid_service_list_as_unobserved(monkeypatc
 
     logs.assert_not_called()
     captured = capsys.readouterr()
-    assert "Unable to read service logs: GROOVEMAP_SERVICES has an invalid Docker name '--since=999m'" in captured.out
+    assert (
+        "Unable to read service logs: GROOVEMAP_SERVICES has an invalid Docker name: it must start with a letter or digit and hold only letters, digits, '_', '.' and '-'"
+        in captured.out
+    )
     assert "No recent errors found" not in captured.out
     assert captured.err == "Error: could not observe service logs\n"
 

@@ -2,6 +2,7 @@
 
 import json
 import os
+import ssl
 import sys
 from typing import Any, cast
 
@@ -20,6 +21,17 @@ from groovemap_operations.catalog_contract import (
 from groovemap_operations.secrets import get_secret
 
 
+def _ssl_options(endpoint: AmqpEndpoint) -> pika.SSLOptions | None:
+    """TLS options for the peek: the certificate chain and the host name are always checked.
+
+    Trust is the system store, or the file in ``RABBITMQ_TLS_CA_FILE`` for a private CA.
+    """
+    if not endpoint.tls:
+        return None
+    context = ssl.create_default_context(cafile=endpoint.ca_file)
+    return pika.SSLOptions(context, server_hostname=endpoint.host)
+
+
 def _peek_message_body(
     queue_name: str,
     endpoint: AmqpEndpoint,
@@ -36,6 +48,7 @@ def _peek_message_body(
                 port=endpoint.port,
                 virtual_host=endpoint.virtual_host,
                 credentials=credentials,
+                ssl_options=_ssl_options(endpoint),
                 socket_timeout=10,
                 blocked_connection_timeout=30,
             )
@@ -64,15 +77,14 @@ class MessagePeekError(Exception):
 def broker_endpoint(host: str | None = None, port: int | None = None, virtual_host: str | None = None) -> AmqpEndpoint:
     """Return the AMQP endpoint to peek through: each argument given, else ``RABBITMQ_HOST``/``PORT``/``VHOST``.
 
-    Raises MessagePeekError when a variable that is needed holds an unusable value.
+    Also applies ``RABBITMQ_TLS``, ``RABBITMQ_TLS_CA_FILE`` and ``RABBITMQ_ALLOW_PLAINTEXT``.
+    Raises MessagePeekError when a variable that is needed holds an unusable value, or when the
+    login would cross a network unencrypted.
     """
-    if host is None or port is None or virtual_host is None:
-        try:
-            configured = amqp_endpoint()
-        except ConfigurationError as e:
-            raise MessagePeekError(str(e)) from e
-        return AmqpEndpoint(host or configured.host, port or configured.port, virtual_host or configured.virtual_host)
-    return AmqpEndpoint(host, port, virtual_host)
+    try:
+        return amqp_endpoint(host, port, virtual_host)
+    except ConfigurationError as e:
+        raise MessagePeekError(str(e)) from e
 
 
 def get_message_from_queue(
@@ -87,6 +99,7 @@ def get_message_from_queue(
 
     The broker is ``host``/``port``/``virtual_host`` where given, and otherwise
     ``RABBITMQ_HOST``/``RABBITMQ_PORT``/``RABBITMQ_VHOST`` (default ``localhost:5672``, vhost ``/``).
+    Off this machine the connection uses TLS with the certificate and host name checked (see ``broker_endpoint``).
     Returns None only when the queue is empty. Raises MessagePeekError when the broker
     cannot be reached, refuses the login or the queue, or the body is not a JSON object,
     so a failure is never reported as an empty queue.
@@ -140,6 +153,11 @@ _MUSICBRAINZ_FIELD_SPECS: dict[str, tuple[list[str], list[str]]] = {
     ),
     "release-groups": (["id", "name", "sha256"], ["mb_type", "secondary_types", "first_release_date", "disambiguation", "external_links"]),
 }
+
+
+def _shorten(text: str, limit: int) -> str:
+    """Return ``text``, cut to ``limit`` characters with ``...`` only when something was cut."""
+    return text[:limit] + "..." if len(text) > limit else text
 
 
 def _media_shape_issues(media: Any) -> list[str]:
@@ -200,7 +218,7 @@ def analyze_message(message: dict[str, Any] | None, message_type: str, source: s
         return
 
     print(f"Message ID: {message.get('id', 'MISSING')}")
-    print(f"SHA256: {str(message.get('sha256', 'MISSING'))[:16]}...")
+    print(f"SHA256: {_shorten(str(message.get('sha256', 'MISSING')), 16)}")
 
     field_specs = _MUSICBRAINZ_FIELD_SPECS if source == "musicbrainz" else _DISCOGS_FIELD_SPECS
     required_fields, optional_fields = field_specs.get(message_type, (["id", "sha256"], []))
@@ -209,7 +227,7 @@ def analyze_message(message: dict[str, Any] | None, message_type: str, source: s
     missing_required = []
     for field in required_fields:
         if field in message:
-            print(f"  ✓ {field}: {str(message[field])[:50]}...")
+            print(f"  ✓ {field}: {_shorten(str(message[field]), 50)}")
         else:
             missing_required.append(field)
             print(f"  ✗ {field}: MISSING")
@@ -223,7 +241,7 @@ def analyze_message(message: dict[str, Any] | None, message_type: str, source: s
             elif isinstance(value, list):
                 print(f"  ✓ {field}: {type(value).__name__} with {len(value)} items")
             else:
-                print(f"  ✓ {field}: {str(value)[:50]}...")
+                print(f"  ✓ {field}: {_shorten(str(value), 50)}")
         else:
             print(f"  - {field}: not present")
 
@@ -278,9 +296,18 @@ _MUSICBRAINZ_TYPES = ["artists", "labels", "release-groups", "releases"]
 _BRAINZ_CONSUMERS = {"brainzgraphinator", "brainztableinator"}
 
 
+# The same sentence leads the Justfile comment, the README and the reference (tests/test_peek_labelling.py).
+PEEK_STATE = "Changes state: gets and requeues one message, which can change delivery order."
+PEEK_SUMMARY = f"{PEEK_STATE} Avoid on production queues. It then checks the message's shape."
+PEEK_EPILOG = (
+    "Configuration: see docs/configuration.md (RABBITMQ_HOST, RABBITMQ_PORT, RABBITMQ_VHOST, RABBITMQ_USERNAME, "
+    "RABBITMQ_PASSWORD_FILE, RABBITMQ_TLS, RABBITMQ_TLS_CA_FILE). Off this machine the login is sent over TLS."
+)
+
+
 @interruptible
 def main() -> None:
-    parser = build_parser("groovemap-debug-message", "Peek at one message in a consumer queue and check its shape.")
+    parser = build_parser("groovemap-debug-message", PEEK_SUMMARY, epilog=PEEK_EPILOG)
     parser.add_argument("queue_type", help=f"Discogs: {', '.join(_DISCOGS_TYPES)}; MusicBrainz: {', '.join(_MUSICBRAINZ_TYPES)}")
     parser.add_argument(
         "consumer", nargs="?", default="graphinator", choices=list(_CONSUMER_PREFIXES), help="consumer whose queue to read (default: graphinator)"
@@ -305,7 +332,7 @@ def main() -> None:
         endpoint = broker_endpoint()
     except MessagePeekError as e:
         print(f"Error: {e}", file=sys.stderr)
-        sys.exit(1)
+        sys.exit(2)  # a bad setting, not a broker failure
 
     print(f"{mark('🔍')}Debugging Queue: {queue_name}")
     print(f"Broker: {endpoint}")

@@ -1,1 +1,13 @@
+title = "groovemap operations toolkit"
 
+# An empty file here used to make gitleaks load zero rules, so `just secret-scan` could not find anything.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Fake credentials that the redaction tests feed to redact_secrets()"
+paths = ['''tests/test_secrets\.py$''']
+
+[[allowlists]]
+description = "Untracked tool caches and build output"
+paths = ['''(^|/)(\.pytest_cache|__pycache__|\.venv|\.mypy_cache|\.ruff_cache|dist)/''']

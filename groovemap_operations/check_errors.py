@@ -54,8 +54,12 @@ def main() -> None:
     time_window = parser.parse_args().minutes
     try:
         services = log_services()
+    except ConfigurationError as e:  # a bad setting is a usage error, like a bad argument
+        print(f"Error: {e}", file=sys.stderr)
+        sys.exit(2)
+    try:
         unreadable = _run(services, time_window)
-    except (ConfigurationError, DockerUnavailableError) as e:
+    except DockerUnavailableError as e:
         print(f"Error: {e}", file=sys.stderr)
         sys.exit(1)
     if unreadable:

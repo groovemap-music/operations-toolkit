@@ -18,14 +18,14 @@ from urllib.parse import urlsplit
 
 import requests
 
-from groovemap_operations._deployment import ConfigurationError
+from groovemap_operations._deployment import DEFAULT_RABBITMQ_CONTAINER, ConfigurationError, rabbitmq_container
 from groovemap_operations._transport import docker_exec_output, rabbitmq_detailed_metrics
 from groovemap_operations.catalog_contract import DISCOGS_EXCHANGE_PREFIX, MUSICBRAINZ_EXCHANGE_PREFIX
 from groovemap_operations.secrets import redact_secrets
 
 
 DEFAULT_PROMETHEUS_URL = "http://localhost:15692"
-DEFAULT_CONTAINER = "groovemap-rabbitmq"
+DEFAULT_CONTAINER = DEFAULT_RABBITMQ_CONTAINER
 DEFAULT_SAMPLE_INTERVAL = 5.0
 # Below a second the two samples are too close for a meaningful rate; above an hour the check
 # is no longer a check.
@@ -50,8 +50,12 @@ def prometheus_url() -> str:
 
 
 def broker_container() -> str:
-    """Return the broker container used for the consumer-connection lookup."""
-    return os.environ.get("RABBITMQ_CONTAINER", DEFAULT_CONTAINER)
+    """Return the broker container used for the consumer-connection lookup.
+
+    Raises ``ConfigurationError`` when ``RABBITMQ_CONTAINER`` is not a usable Docker name, so an
+    option-like value is refused here rather than handed to ``docker exec``.
+    """
+    return rabbitmq_container()
 
 
 def sample_interval() -> float:
