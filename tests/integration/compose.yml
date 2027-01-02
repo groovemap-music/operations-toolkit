@@ -1,8 +1,9 @@
 # Images the integration suite (tests/integration/) starts. Dependabot watches this file
 # (.github/dependabot.yml, docker-compose ecosystem) and the suite reads its image names from it.
+# Both pins are the deployment's (deployment/docker-compose.yml, the rabbitmq and neo4j services).
 # The suite starts throwaway containers with `docker run`; it does not run `docker compose up`.
 services:
   rabbitmq:
     image: rabbitmq:4-management@sha256:55a4d0c7057da93a9888eaba861745a673c863b6fd161e2bb01f0de4802c1df5
   neo4j:
-    image: neo4j:5.26-community
+    image: neo4j:2026.11.0-community@sha256:c105b85158dc45022ad53f976d59feb00502d128292f1b75fe61aaa13b4847a2

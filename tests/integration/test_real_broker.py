@@ -176,6 +176,8 @@ def test_monitor_queues_refreshes_and_stops_cleanly(broker: dict[str, str | int]
         stderr=subprocess.STDOUT,
         text=True,
         env=os.environ.copy(),
+        # A shell background job ignores SIGINT and the child inherits that: restore the default.
+        preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL),
     )
     lines: list[str] = []
     refreshed = threading.Event()

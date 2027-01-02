@@ -4,13 +4,11 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import TYPE_CHECKING
+
+import pytest
 
 from tests.integration import images, test_real_broker
 
-
-if TYPE_CHECKING:
-    import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -40,3 +38,21 @@ def test_dependabot_watches_the_directory_of_the_compose_file() -> None:
     assert block is not None, "dependabot.yml has no docker-compose entry"
     assert re.search(r"directory: /tests/integration\s*$", block.group(1), re.MULTILINE)
     assert images.COMPOSE_FILE == ROOT / "tests/integration/compose.yml"
+
+
+def _require_digests(compose_file: Path) -> None:
+    found = re.findall(r"^\s+image: (\S+)\s*$", compose_file.read_text(), re.MULTILINE)
+    assert found, "no image in the compose file"
+    for image in found:
+        assert re.search(r"@sha256:[0-9a-f]{64}$", image), f"{image} has no digest"
+
+
+def test_every_image_in_the_compose_file_is_pinned_by_digest() -> None:
+    _require_digests(images.COMPOSE_FILE)
+
+
+def test_an_image_without_a_digest_is_refused(tmp_path: Path) -> None:
+    unpinned = tmp_path / "compose.yml"
+    unpinned.write_text("services:\n  neo4j:\n    image: neo4j:2026.11.0-community\n")
+    with pytest.raises(AssertionError):
+        _require_digests(unpinned)

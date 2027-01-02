@@ -26,6 +26,7 @@ pytestmark = pytest.mark.integration
 
 IMAGE = os.environ.get("GROOVEMAP_NEO4J_TEST_IMAGE", image_for("neo4j"))
 FAKE_PASSWORD = "fake-integration-password-not-real"  # nosec B105
+READY_ATTEMPTS = 90  # 3 minutes at 2 s: Neo4j 2026 can take a minute to open Bolt on a CI runner
 WRONG_PASSWORD = "fake-wrong-password-not-real"  # nosec B105
 
 
@@ -56,19 +57,26 @@ def _ensure_image() -> None:
 def neo4j(request: pytest.FixtureRequest) -> Iterator[str]:
     _ensure_image()
     name = f"groovemap-ops-it-neo4j-{uuid.uuid4().hex[:8]}"
-    _docker("run", "-d", "--pull", "never", "--name", name, "-e", f"NEO4J_AUTH=neo4j/{FAKE_PASSWORD}", IMAGE)
+    # Settings copied from the deployment's neo4j service: the license acceptance and the native-access flag.
+    _docker(
+        "run", "-d", "--pull", "never", "--name", name,
+        "-e", "NEO4J_ACCEPT_LICENSE_AGREEMENT=yes", "-e", "JAVA_TOOL_OPTIONS=--enable-native-access=ALL-UNNAMED",
+        "-e", f"NEO4J_AUTH=neo4j/{FAKE_PASSWORD}", IMAGE,
+    )  # fmt: skip
     try:
-        for _ in range(90):
+        for _ in range(READY_ATTEMPTS):
             if _cypher(name, "RETURN 1").returncode == 0:
                 break
             time.sleep(2)
         else:
             pytest.fail("the Neo4j container did not become ready")
         assert _cypher(name, "CREATE (:Release {id: 1}), (:Release {id: 2}), (:Artist {id: 3})").returncode == 0
-        version = _cypher(name, "CALL dbms.components() YIELD versions RETURN versions[0]").stdout.strip().splitlines()[-1]
+        # `neo4j --version` needs no procedure and no login; it is only shown, so a failure is not fatal.
+        shown = _docker("exec", name, "neo4j", "--version", check=False)
+        version = shown.stdout.strip() or "version unreadable"
         reporter = request.config.pluginmanager.get_plugin("terminalreporter")
         if reporter is not None:
-            reporter.write_line(f"integration database: Neo4j {version} from {IMAGE}")
+            reporter.write_line(f"integration database: {version} from {IMAGE}")
         yield name
     finally:
         _docker("rm", "-f", "-v", name, check=False)
