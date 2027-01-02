@@ -6,4 +6,4 @@ services:
   rabbitmq:
     image: rabbitmq:4-management@sha256:55a4d0c7057da93a9888eaba861745a673c863b6fd161e2bb01f0de4802c1df5
   neo4j:
-    image: neo4j:2026.11.0-community@sha256:c105b85158dc45022ad53f976d59feb00502d128292f1b75fe61aaa13b4847a2
+    image: neo4j:2026.11.0-community@sha256:cc4a557fe6ca37e102b27f2955cacc761d5eb7429d1c7d44da85f3cf28f80fea
