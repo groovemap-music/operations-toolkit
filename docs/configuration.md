@@ -38,6 +38,8 @@ other host it uses TLS (port 5671 unless `RABBITMQ_PORT` is set) and verifies th
 and the host name, so a remote login never crosses the network in clear unless
 `RABBITMQ_ALLOW_PLAINTEXT=true` says the network is private. The password goes to the broker
 over that connection only and is never on a command line.
+With `RABBITMQ_TLS_CA_FILE`, Python's strict checking refuses a private CA certificate without `keyUsage` including `keyCertSign`, and a server certificate without an `authorityKeyIdentifier`. Create them with
+`openssl req -x509 ... -addext "keyUsage=critical,keyCertSign,cRLSign"` for the CA and `openssl x509 -req ... -extfile ext.cnf` for the server, where `ext.cnf` holds `subjectAltName=DNS:<host>`, `authorityKeyIdentifier=keyid` and `subjectKeyIdentifier=hash`.
 This repository does not publish a live broker address. Prefix overrides are read when the
 catalog adapter is imported, so set them before starting a command.
 
