@@ -333,7 +333,7 @@ def monitor_system() -> int:
             error_found = True
             print(f"\n  {service}:")
             for error in errors[-5:]:  # Show last 5 errors
-                print(f"    {error[:100]}...")
+                print(f"    {error[:100]}{'...' if len(error) > 100 else ''}")
 
     if unreadable:
         unobserved.append(f"logs of {len(unreadable)} of {len(services)} services")
@@ -363,8 +363,15 @@ def _unavailable(heading: str, problem: str | None) -> str:
 def main() -> None:
     """Run the system monitor CLI; exit 1 when any section could not be observed, 130 on Ctrl+C."""
     build_parser(
-        "groovemap-system-monitor", "Report host, container, queue and log health; exits 1 when any section cannot be observed."
+        "groovemap-system-monitor", "Report container, queue, database and log health; exits 1 when any section cannot be observed."
     ).parse_args()
+    try:  # a bad setting is a usage error (2), not a section that could not be observed (1)
+        neo4j_container()
+        postgres_container()
+        log_services()
+    except ConfigurationError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        sys.exit(2)
     sys.exit(monitor_system())
 
 

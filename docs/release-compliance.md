@@ -53,31 +53,28 @@ any history cutover or visibility change. Release tags and packages require thei
 
 ## First release and the changelog start
 
-The repository has no tag, so Commitizen would otherwise build the first changelog from the whole
-inherited monorepo history. `changelog_start_rev` in `pyproject.toml` bounds it to the extraction
-commit, `15be6ff42338d0895ef2f4b6c55b661a6da2f0e8` (`feat: establish operations toolkit
-repository`): `just bump-preview` and `just bump` list only changes made after it, and
-`tests/test_changelog_start.py` fails if an older commit appears.
+`changelog_start_rev` in `pyproject.toml` bounds the changelog to the extraction commit,
+`15be6ff42338d0895ef2f4b6c55b661a6da2f0e8` (`feat: establish operations toolkit repository`), so
+Commitizen does not build it from the whole inherited monorepo history: `just bump-preview` and
+`just bump` list only changes made after that commit, and `tests/test_changelog_start.py` fails if an
+older commit appears.
 
-The first tag is `v0.1.0`, on its release commit (`chore(release): prepare v0.1.0`), not on the
-extraction commit. That tag exists, but it has **no release artifacts**: its Release workflow run ended
-in `startup_failure` before any job started, because the caller did not grant `packages: write`, which
-the shared reusable release workflow requires. A tag is never moved, so the fix ships as **`v0.1.1`**.
-Use `v0.1.1`, not `v0.1.0`, for release artifacts, checksums, SBOM and attestations. Its release commit
-is `chore(release): prepare v0.1.1`, which follows the `fix(release)` commit that grants the permission:
+The repository has two tags (`git tag`): `v0.1.0` and `v0.1.1`. `v0.1.0` is on its release commit
+(`chore(release): prepare v0.1.0`), not on the extraction commit, and it has **no release artifacts**:
+its Release workflow run ended in `startup_failure` before any job started, because the caller did not
+grant `packages: write`, which the shared reusable release workflow requires. A tag is never moved, so
+the fix shipped as **`v0.1.1`**, on `chore(release): prepare v0.1.1`, which follows the `fix(release)`
+commit that grants the permission. Use `v0.1.1`, not `v0.1.0`, for release artifacts, checksums, SBOM
+and attestations. The maintainer who approved the release created each tag on its release commit
+(`git tag -a v0.1.1 <release-commit> -m "v0.1.1"`); no tool here creates one. Pushing a `v*` tag starts
+the Release workflow, which runs `just check` on the tagged commit.
 
-```sh
-git tag -a v0.1.1 <release-commit> -m "v0.1.1"
-```
-
-The dispatcher creates this tag after operator approval; no tool here creates it. Pushing a `v*` tag
-starts the Release workflow, which runs `just check` on the tagged commit.
-
-Until the v0.1.1 tag exists, `just bump-preview` (`scripts/check_bump_preview.py`) accepts the release
-commit's own state: the v0.1.1 section is written but has no tag, which Commitizen reports as status 16.
-At a tag there is nothing to bump, status 3. After a commit that does not bump, such as a docs-only
-change, status 21. Each of these three is accepted only with its exact message; every other status fails
-the check, and so does a preview whose new release section has no entries.
+`just bump-preview` (`scripts/check_bump_preview.py`) accepts the three states in which Commitizen
+reports no new release section: status 16 when a release commit has written its section but the tag
+does not exist yet (the state between `chore(release)` and tagging), status 3 at a tag (nothing to
+bump), and status 21 after a commit that does not bump, such as a docs-only change. Each is accepted
+only with its exact message; every other status fails the check, and so does a preview whose new
+release section has no entries.
 
 `changelog_start_rev` stays after the tag. Bumps start from the latest tag, so the preview is the same
 with or without the key (checked in a throwaway clone with a tag and one fix after it). A full changelog

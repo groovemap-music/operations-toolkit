@@ -135,3 +135,49 @@ def test_fetched_hygiene_script_runs_without_the_optional_flag(hygiene_repo: Pat
 
     assert result.returncode == 7, result.stderr
     assert result.stdout.strip() == "['--base', 'origin/main']"
+
+
+@pytest.fixture
+def failing_fetch_env(tmp_path: Path) -> dict[str, str]:
+    """An environment where ``uv`` is a recorder and every git network transport is refused."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    fake_uv = bin_dir / "uv"
+    fake_uv.write_text(f'#!/bin/sh\necho "$@" >> "{tmp_path}/uv-calls"\n')
+    fake_uv.chmod(0o755)
+    return {
+        **{key: value for key, value in os.environ.items() if key != "CI"},
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "GIT_ALLOW_PROTOCOL": "file",  # the fetch cannot reach any remote
+    }
+
+
+def run_setup(repo: Path, env: dict[str, str], *, ci: str | None) -> subprocess.CompletedProcess[str]:
+    if ci is not None:
+        env = {**env, "CI": ci}
+    return subprocess.run(
+        ["just", "--justfile", str(repo / "Justfile"), "--working-directory", str(repo), "setup"], capture_output=True, text=True, env=env
+    )
+
+
+@pytest.mark.parametrize("ci", [None, "", "false", "0"])
+def test_a_failed_hygiene_fetch_still_installs_the_environment_and_says_what_is_missing(
+    hygiene_repo: Path, failing_fetch_env: dict[str, str], tmp_path: Path, ci: str | None
+) -> None:
+    """F4: `just setup` used to stop at the fetch and never run `uv sync`."""
+    result = run_setup(hygiene_repo, failing_fetch_env, ci=ci)
+
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "uv-calls").read_text().strip() == "sync --dev --frozen"
+    assert "WARNING the environment is installed" in result.stderr
+    assert "script 'just check' runs" in result.stderr
+    assert "just hygiene --fetch" in result.stderr
+
+
+@pytest.mark.parametrize("ci", ["true", "1"])
+def test_a_failed_hygiene_fetch_still_fails_setup_under_ci(hygiene_repo: Path, failing_fetch_env: dict[str, str], tmp_path: Path, ci: str) -> None:
+    result = run_setup(hygiene_repo, failing_fetch_env, ci=ci)
+
+    assert result.returncode == 1
+    assert "ERROR publication hygiene could not be fetched; CI requires it." in result.stderr
+    assert (tmp_path / "uv-calls").read_text().strip() == "sync --dev --frozen"  # installed first, then the failure

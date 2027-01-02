@@ -3,9 +3,25 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 default:
     @just --list
 
+# A failed hygiene fetch warns on a workstation (the install stands) and fails under CI.
+# Install the frozen environment, then fetch the publication-hygiene script.
 setup:
-    just hygiene --fetch
+    #!/usr/bin/env bash
+    set -euo pipefail
     uv sync --dev --frozen
+    if ! just hygiene --fetch; then
+      under_ci=true
+      case "${CI:-}" in "" | false | 0) under_ci=false ;; esac
+      if [[ "$under_ci" == true ]]; then
+        echo "ERROR publication hygiene could not be fetched; CI requires it." >&2
+        exit 1
+      fi
+      {
+        echo "WARNING the environment is installed, but the publication-hygiene script was NOT fetched (see the error above)."
+        echo "  What is missing: the script 'just check' runs as its last step. Locally 'just check' skips it with a warning; CI fails without it."
+        echo "  To get it, once the repository https://github.com/groovemap-music/automation.git is reachable: just hygiene --fetch"
+      } >&2
+    fi
 
 check: format-check lint typecheck coverage contract-check public-boundary-check automation-check build install-check license-check secret-scan bump-preview (hygiene "--optional" "--base" "origin/main")
 
@@ -28,8 +44,8 @@ test:
 
 coverage: test
 
-# Needs Docker and the RabbitMQ image: starts a throwaway broker container and removes it.
 # CI runs this on every push (integration-command); `check` leaves it out.
+# Needs Docker and the RabbitMQ image: starts a throwaway broker container and removes it.
 test-integration:
     uv run pytest -m integration --no-cov tests/integration
 
@@ -56,8 +72,8 @@ secret-scan:
     gitleaks git --redact --no-banner
     gitleaks dir . --redact --no-banner
 
-# CI's required publication-hygiene step, at the revision this repository pins reusable-ci.yml to.
 # `--optional` (what `check` passes) skips with a warning when the script is not fetched, except under CI.
+# Run CI's publication-hygiene step at the revision this repository pins reusable-ci.yml to.
 hygiene *args:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -104,8 +120,8 @@ hygiene *args:
 audit:
     uv run pip-audit
 
-# Accepts a preview with a release section, or one of the states with none: a release prepared but untagged (16),
-# no commit since the tag (3), or commits that cannot bump (21). Any other Commitizen status fails.
+# Statuses 16 (release prepared, untagged), 3 (no commit since the tag) and 21 (commits that cannot bump) are accepted.
+# Observational: previews the next version and changelog; any other Commitizen status fails.
 bump-preview:
     uv run python scripts/check_bump_preview.py
 
@@ -135,16 +151,14 @@ check-errors *args:
 check-queues:
     uv run --project {{quote(justfile_directory())}} groovemap-check-queues
 
-# Stateful broker peek: requeues one delivery, which may change delivery order, sets redelivered=True and
-# raises x-acquired-count on quorum queues. On RabbitMQ 4.3+ a completed peek does not count toward
-# delivery-limit, but one interrupted before its nack does. Avoid on production queues.
+# Details: groovemap_operations/README.md (redelivered=True, x-acquired-count, delivery-limit when interrupted).
+# Changes state: gets and requeues one message, which can change delivery order. Avoid on production queues.
 [no-cd]
 debug-message *args:
     uv run --project {{quote(justfile_directory())}} groovemap-debug-message {{args}}
 
+# [no-exit-message] drops just's extra "recipe failed" line; a miss exits 1 with the tool's own message.
 # Observational: reads the local process table and signals no processes.
-# A miss exits 1 with the tool's own one-line message; [no-exit-message] drops just's extra
-# "recipe failed" line.
 [no-cd]
 [no-exit-message]
 healthcheck process *flags:

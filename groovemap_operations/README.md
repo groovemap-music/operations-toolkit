@@ -1,8 +1,7 @@
 # Operations toolkit command reference
 
 These six commands are the supported CLI surface of the GrooveMap `operations-toolkit`.
-Five are observational. `groovemap-debug-message` performs the documented get-and-requeue
-operation and can affect delivery ordering. Their output can reflect live deployment or catalog
+Five are observational. `groovemap-debug-message` is the exception. Changes state: gets and requeues one message, which can change delivery order. Their output can reflect live deployment or catalog
 data, so run them with least-privileged access and keep captured output out of public artifacts.
 
 The examples run from the deployment's Compose project directory, with `toolkit` set to the path
@@ -24,7 +23,7 @@ error, exception, traceback, and processing-failure patterns.
   `extractor-musicbrainz`, `graphinator`, `tableinator`, `brainzgraphinator`, and
   `brainztableinator`) through `docker compose logs` with a 60-second subprocess timeout. A
   `GROOVEMAP_SERVICES` value that is not a list of valid service names is reported on stderr
-  before any log is read, with exit status 1.
+  before any log is read, with exit status 2 (a bad setting is a usage error, like a bad argument).
 - Groups matching lines by error shape and prints a total count; it does not alter containers or
   logs.
 - Error lines found in the logs are an observation and do not change the exit status.
@@ -69,7 +68,8 @@ when none match.
   Needs no credentials; see [configuration](../docs/configuration.md) for `RABBITMQ_PROMETHEUS_URL`,
   `RABBITMQ_CONTAINER`, and `RABBITMQ_SAMPLE_INTERVAL`. The connection-name lookup needs the
   Docker CLI.
-- A `RABBITMQ_SAMPLE_INTERVAL` that is not a number of seconds from 1 to 3600 is reported on
+- A `RABBITMQ_SAMPLE_INTERVAL` that is not a number of seconds from 1 to 3600, or a
+  `RABBITMQ_CONTAINER` that is not a valid Docker name (for example one starting with a dash), is reported on
   stderr in one line, with exit status 2, before the broker is contacted.
 - Connection names come from `docker exec <container> rabbitmqctl` (`list_consumers` joined with
   `list_channels` and `list_connections pid name client_properties`; a connection shows the `connection_name` its client set, the address pair only when it set none), checked against a real RabbitMQ container by `just test-integration` (it prints the broker version it ran against) with
@@ -111,6 +111,8 @@ uv run --project "$toolkit" groovemap-monitor-queues 10
 
 ## `groovemap-debug-message <entity> [consumer]`
 
+Changes state: gets and requeues one message, which can change delivery order. Avoid it on production queues.
+
 Peeks at one supported catalog-event queue using `basic_get`, immediately requeues the
 delivery with `basic_nack`, and then reports required/optional field shape.
 
@@ -125,8 +127,17 @@ delivery with `basic_nack`, and then reports required/optional field shape.
   message and exits `2` before the broker is contacted.
 - An empty queue prints `No message available in queue` and exits `0`.
 - Connects to `RABBITMQ_HOST`:`RABBITMQ_PORT` in `RABBITMQ_VHOST` (default `localhost:5672`,
-  vhost `/`) and prints that endpoint as `Broker:` before peeking. An invalid `RABBITMQ_PORT` is
-  reported on stderr without connecting, with exit status 1.
+  vhost `/`) and prints that endpoint as `Broker:` before peeking. An invalid setting (for example
+  `RABBITMQ_PORT`) is reported on stderr without connecting, with exit status 2.
+- **TLS.** On loopback (`localhost`, `127.0.0.0/8`, `::1`) the peek uses plain AMQP. For any other
+  host it uses TLS by default, on port 5671 unless `RABBITMQ_PORT` is set, and always checks the
+  certificate chain and the host name: the system trust store, or the CA in `RABBITMQ_TLS_CA_FILE`
+  for a private CA. There is no option to skip verification. `RABBITMQ_TLS=false` to a host that is
+  not loopback is refused (exit status 2, naming the host and no credential) unless
+  `RABBITMQ_ALLOW_PLAINTEXT=true` states that the network is private and trusted. A failed
+  handshake (wrong CA, wrong host name, expired certificate) is an error that exits 1.
+- The password is read in process and sent to the broker only; it is never on a command line, so it
+  is not visible in `ps`.
 - A broker that cannot be reached, a refused login, a missing queue (`404 NOT_FOUND`), and a
   body that is not a JSON object print `Error: could not peek at <queue>:` on stderr, followed
   by the error type and its cause, and exit `1`. Any delivery obtained before the failure has
@@ -207,8 +218,8 @@ counts, PostgreSQL table statistics, and recent service error lines.
 - Reads the active Compose project, the RabbitMQ Prometheus endpoint (`RABBITMQ_PROMETHEUS_URL`),
   database containers `NEO4J_CONTAINER` and `POSTGRES_CONTAINER` (default `groovemap-neo4j` and
   `groovemap-postgres`), and the last 50 log lines of the same `GROOVEMAP_SERVICES` as
-  `groovemap-check-errors`. An invalid container name or service list is reported as that
-  section's failure.
+  `groovemap-check-errors`. An invalid container name or service list is a usage error: a one-line
+  message on stderr and exit status 2, before anything is read.
 - Database queries are read-only statistics queries: the ten most common Neo4j node labels and
   the ten largest PostgreSQL tables by row estimate.
 - The error section shows at most the last five lines per service that contain `ERROR` or

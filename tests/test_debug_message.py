@@ -217,7 +217,7 @@ def test_main_exits_one_line_on_an_unusable_port(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(debug_message.sys, "argv", ["debug_message.py", "releases"])
     with patch.object(debug_message.pika, "BlockingConnection") as connect, pytest.raises(SystemExit) as exc:
         debug_message.main()
-    assert exc.value.code == 1
+    assert exc.value.code == 2
     connect.assert_not_called()
     captured = capsys.readouterr()
     assert captured.err == "Error: RABBITMQ_PORT must be a port number from 1 to 65535, not '70000'\n"
