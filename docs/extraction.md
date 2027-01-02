@@ -23,3 +23,10 @@ binding to add cross-producer behavior.
 No source repository was rewritten or deleted as part of the extraction. Workstation paths,
 migration commands, deployment topology, and private operational procedures are intentionally
 excluded from this public record.
+
+One reviewed exception: commit `15be6ff`, already reachable from the published `main`, recorded a
+workstation path in this file. The current text carries none, and history has not been rewritten
+(see the [history rewrite gate](history-rewrite-gate.md)). The publication scan can exempt only a whole path, so
+`.publication-hygiene-allowlist` names `docs/extraction.md`, and
+`test_only_the_reviewed_historic_blob_of_the_extraction_doc_needs_the_exemption` keeps that to blob
+`aff440554f5c3a45e84311825c08df07164f70eb`: it fails if any other version of the file breaks the scan rules.
