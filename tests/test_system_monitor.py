@@ -576,3 +576,21 @@ def test_monitor_system_reports_an_invalid_service_list_as_unobserved(monkeypatc
     assert "Unable to read service logs: GROOVEMAP_SERVICES has an invalid Docker name '--since=999m'" in captured.out
     assert "No recent errors found" not in captured.out
     assert captured.err == "Error: could not observe service logs\n"
+
+
+@pytest.fixture(autouse=True)
+def _every_service_runs() -> Iterator[None]:
+    """These tests are about the sections; the no-container case is in test_unobserved_and_interrupts."""
+
+    class Running(dict):
+        def get(self, key, default=None):  # type: ignore[override]  # noqa: ARG002
+            return "running"
+
+        def __contains__(self, key: object) -> bool:
+            return True
+
+    with (
+        patch.object(system_monitor._services, "service_states", return_value=Running()),
+        patch.object(system_monitor._services, "enabled_services", return_value=None),
+    ):
+        yield

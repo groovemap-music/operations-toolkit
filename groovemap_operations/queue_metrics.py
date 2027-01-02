@@ -133,6 +133,8 @@ def describe_request_error(error: requests.RequestException, base_url: str) -> s
     if isinstance(error, requests.HTTPError):
         status = error.response.status_code if error.response is not None else "unknown"
         return f"HTTP {status} from {endpoint}"
+    if isinstance(error, NotMetricsError):
+        return f"HTTP 200 from {endpoint}, but the body is not Prometheus metrics (a proxy sign-in page or the wrong port?)"
     if isinstance(error, requests.ConnectionError):
         return f"could not connect to {endpoint} ({type(error).__name__})"
     return f"request to {endpoint} failed ({type(error).__name__})"
@@ -177,6 +179,16 @@ def parse_detailed_metrics(text: str) -> list[dict[str, Any]]:
     return sorted(queues.values(), key=lambda q: (q["name"], q["vhost"]))
 
 
+class NotMetricsError(requests.RequestException):
+    """The endpoint answered 200 with a body that is not Prometheus exposition text."""
+
+    def __init__(self) -> None:
+        super().__init__("response is not Prometheus metrics")
+
+
+_EXPOSITION = re.compile(r"^(?:# TYPE |rabbitmq_)", re.MULTILINE)
+
+
 def fetch_queue_metrics(
     base_url: str | None = None,
     *,
@@ -184,6 +196,10 @@ def fetch_queue_metrics(
 ) -> list[dict[str, Any]]:
     """Fetch and parse the current per-queue metrics; raises requests exceptions on failure."""
     text = rabbitmq_detailed_metrics(request_get, base_url or prometheus_url(), queue_pattern())
+    # A broker with no queues still prints the `# TYPE` headers of the families; an HTML sign-in
+    # page from a proxy, an empty body or JSON from the wrong port has neither.
+    if _EXPOSITION.search(text) is None:
+        raise NotMetricsError
     return parse_detailed_metrics(text)
 
 

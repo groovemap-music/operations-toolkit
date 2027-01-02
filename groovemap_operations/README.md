@@ -28,10 +28,28 @@ error, exception, traceback, and processing-failure patterns.
 - Groups matching lines by error shape and prints a total count; it does not alter containers or
   logs.
 - Error lines found in the logs are an observation and do not change the exit status.
-- A service whose logs cannot be read (no Compose project, a stopped service, a timeout) prints
-  `Could not read logs:` with the first line of Docker's stderr. It is not counted as a found
-  error, the remaining services are still read, and the command then names the unreadable
-  services on stderr and exits with status 1. If the `docker` binary is not installed, the
+- What counts as an error line is one definition shared with `groovemap-system-monitor`: a JSON
+  line whose `level` is `error`/`critical`/`fatal`, a console line with `ERROR`, `CRITICAL`,
+  `FATAL` or `PANIC` (also PostgreSQL's `ERROR:`/`FATAL:` and Neo4j's `ERROR`), RabbitMQ's
+  `[error]`/`[critical]`, a traceback, an exception name, `Failed to process` or a `❌` line. The
+  word "error" or "Failed" inside an informational line (`errors=0`, `0 Failed, 500 OK`,
+  `MIRROR_ERRORS=0`) does not count.
+- With the default service list (`GROOVEMAP_SERVICES` unset), a default service that has no
+  container and is not enabled in the Compose project (for example the MusicBrainz services
+  behind an optional `musicbrainz` profile on a Discogs-only install) prints `not enabled in this
+  Compose project` and is not a failure. The enabled names come from `docker compose config
+  --services`; only the names are read, and the rendered configuration is never printed. A
+  service that is enabled but has no container, a service named in `GROOVEMAP_SERVICES`, a
+  project where no default service is enabled (wrong project or directory), and a failed
+  `config` call all stay failures (exit status 1).
+- Each service is reported as one of four different things, never as `No errors found` unless
+  its container is running and its logs were read: `no container` (the service has none, or is
+  not defined), `not running (<state>)` (a stopped container; its logs are still scanned),
+  `Could not read logs:` with the first line of Docker's stderr (permissions, a timeout), or
+  Docker not answering (the same first line, for every service). The remaining services are
+  still read, and the command then names the services it could not confirm on stderr and exits
+  with status 1.
+- Ctrl+C ends the command with `Interrupted.` on stderr and exit status 130, with no traceback. If the `docker` binary is not installed, the
   command prints `Error: Docker CLI not found on PATH` to stderr and exits with status 1.
 
 ```bash
@@ -59,10 +77,13 @@ when none match.
   report is still printed and the consumer details say they are unavailable, with the first line of the error `rabbitmqctl` gave.
 - A rate is `n/a` when a counter decreased between samples (broker restart or queue recreated).
 - Does not declare, bind, purge, acknowledge, or delete queues.
+- An HTTP 200 whose body is not Prometheus metrics (a proxy sign-in page, an empty body, JSON, the
+  wrong port) is a failed read: one line on stderr and exit status 1, not an empty broker.
+- Ctrl+C ends the command with `Interrupted.` on stderr and exit status 130, with no traceback.
 - Reports connection, HTTP and other request failures (for example a `RABBITMQ_PROMETHEUS_URL`
   with a wrong or missing scheme, or a bad port) on stderr with the endpoint scheme, host and
   port only, never the URL's credentials, and exits with status 1. An unparseable URL is shown
-  as `<unparseable URL>`. `No consumer queues found!` is a successful read and exits 0, as does
+  as `<unparseable URL>`. `No consumer queues found!` is a successful read of a broker with no queues and exits 0, as does
   a report whose consumer details are unavailable.
 
 ```bash
@@ -197,8 +218,13 @@ counts, PostgreSQL table statistics, and recent service error lines.
   or psql's `role ... does not exist`), without stopping the remaining checks. Without the
   Docker CLI, the Docker-backed sections print `Docker unavailable: Docker CLI not found on PATH`
   while the RabbitMQ section still runs.
+- The log section uses the same error-line definition as `groovemap-check-errors`, and reports a
+  service with no container or a stopped container by name (`no container`, `not running
+  (exited)`), counting it as not observed (exit status 1) instead of as clean. Containers are
+  read with `docker compose ps -a`, so stopped ones appear in the container section too.
 - An empty result is reported as such (`No containers in the Compose project`,
-  `No queues declared yet`) and is not a failure. When any section could not be observed, the
+  `No queues declared yet`) and is not a failure; an HTTP 200 that is not Prometheus metrics is
+  reported as not observed. Ctrl+C ends the command with exit status 130. When any section could not be observed, the
   command names those sections on stderr after the report and exits with status 1.
 - Output can reveal topology, object counts, and log excerpts and must be handled accordingly.
 

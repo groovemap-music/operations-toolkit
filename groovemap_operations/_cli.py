@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import argparse
+import functools
+import sys
 from importlib.metadata import PackageNotFoundError, version
 from typing import TYPE_CHECKING
 
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+INTERRUPTED = 130  # 128 + SIGINT, the shell's convention for a command ended with Ctrl+C
 
 
 DISTRIBUTION = "groovemap-operations-toolkit"
@@ -48,3 +52,17 @@ def bounded_int(maximum: int) -> Callable[[str], int]:
         return value
 
     return parse
+
+
+def interruptible[**P](main: Callable[P, None]) -> Callable[P, None]:
+    """End a command that waits quietly on Ctrl+C: one stderr line, exit status 130, no traceback."""
+
+    @functools.wraps(main)
+    def run(*args: P.args, **kwargs: P.kwargs) -> None:
+        try:
+            main(*args, **kwargs)
+        except KeyboardInterrupt:
+            print("\nInterrupted.", file=sys.stderr)
+            sys.exit(INTERRUPTED)
+
+    return run

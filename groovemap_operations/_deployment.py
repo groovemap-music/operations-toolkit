@@ -75,6 +75,11 @@ def postgres_container() -> str:
     return _docker_name("POSTGRES_CONTAINER", _setting("POSTGRES_CONTAINER") or DEFAULT_POSTGRES_CONTAINER)
 
 
+def services_are_default() -> bool:
+    """Return True when ``GROOVEMAP_SERVICES`` is unset or blank, so the reference list is in use."""
+    return _setting("GROOVEMAP_SERVICES") is None
+
+
 def log_services() -> list[str]:
     """Return the Compose services whose logs are scanned (``GROOVEMAP_SERVICES``).
 

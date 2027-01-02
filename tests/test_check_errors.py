@@ -11,6 +11,7 @@ Also pins two repository contracts:
 from __future__ import annotations
 
 import subprocess
+from typing import TYPE_CHECKING
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -18,6 +19,10 @@ import pytest
 from groovemap_operations import check_errors
 from groovemap_operations._deployment import DEFAULT_SERVICES
 from groovemap_operations._transport import ObservationError
+
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 
 def _completed(stdout: str) -> MagicMock:
@@ -78,10 +83,10 @@ def test_main_reports_unreadable_logs_without_counting_them_and_exits_one(
     assert exit_info.value.code == 1
     captured = capsys.readouterr()
     assert captured.out.count("✗ Could not read logs: no configuration file provided: not found") == 6
-    assert "Total errors found: 0 (logs unreadable for 6 of 6 services)" in captured.out
+    assert "Total errors found: 0 (6 of 6 services not confirmed: no container, not running or logs unreadable)" in captured.out
     assert "No errors found" not in captured.out
     assert "💡 Tip:" not in captured.out
-    assert captured.err == f"Error: could not read logs for 6 of 6 services: {', '.join(DEFAULT_SERVICES)}\n"
+    assert captured.err == f"Error: could not confirm 6 of 6 services (no container, not running or logs unreadable): {', '.join(DEFAULT_SERVICES)}\n"
 
 
 def test_main_still_reports_the_readable_services_when_one_fails(
@@ -100,9 +105,9 @@ def test_main_still_reports_the_readable_services_when_one_fails(
 
     assert exit_info.value.code == 1
     captured = capsys.readouterr()
-    assert "Total errors found: 1 (logs unreadable for 1 of 6 services)" in captured.out
+    assert "Total errors found: 1 (1 of 6 services not confirmed: no container, not running or logs unreadable)" in captured.out
     assert 'Could not read logs: service "tableinator" is not running' in captured.out
-    assert captured.err == "Error: could not read logs for 1 of 6 services: tableinator\n"
+    assert captured.err == "Error: could not confirm 1 of 6 services (no container, not running or logs unreadable): tableinator\n"
 
 
 @pytest.mark.usefixtures("tty")
@@ -245,8 +250,8 @@ def test_main_counts_unreadable_services_out_of_the_configured_list(
 
     assert exit_info.value.code == 1
     captured = capsys.readouterr()
-    assert "Total errors found: 0 (logs unreadable for 2 of 2 services)" in captured.out
-    assert captured.err == "Error: could not read logs for 2 of 2 services: ingest-discogs, graph-writer\n"
+    assert "Total errors found: 0 (2 of 2 services not confirmed: no container, not running or logs unreadable)" in captured.out
+    assert captured.err == "Error: could not confirm 2 of 2 services (no container, not running or logs unreadable): ingest-discogs, graph-writer\n"
 
 
 def test_main_refuses_an_invalid_service_list_before_running_docker(
@@ -263,3 +268,23 @@ def test_main_refuses_an_invalid_service_list_before_running_docker(
     captured = capsys.readouterr()
     assert captured.err == "Error: GROOVEMAP_SERVICES has an invalid Docker name '--since=999m'\n"
     assert "Checking for errors" not in captured.out
+
+
+class _EveryServiceRuns(dict):
+    """A Compose project in which every service has a running container."""
+
+    def get(self, key, default=None):  # type: ignore[override]  # noqa: ARG002
+        return "running"
+
+    def __contains__(self, key: object) -> bool:
+        return True
+
+
+@pytest.fixture(autouse=True)
+def _compose_reports_running_containers() -> Iterator[None]:
+    """These tests are about the log scan; the container-state tests live in test_unobserved_and_interrupts."""
+    with (
+        patch.object(check_errors._services, "compose_service_states", return_value=_EveryServiceRuns()),
+        patch.object(check_errors._services, "enabled_services", return_value=None),
+    ):
+        yield

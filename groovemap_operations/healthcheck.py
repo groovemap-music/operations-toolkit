@@ -7,7 +7,7 @@ from pathlib import Path
 
 import psutil
 
-from groovemap_operations._cli import build_parser
+from groovemap_operations._cli import build_parser, interruptible
 
 
 def _excluded_pids() -> set[int]:
@@ -77,6 +77,7 @@ def check_process(process_name: str, *, substring: bool = False) -> str | None:
     return None
 
 
+@interruptible
 def main() -> None:
     parser = build_parser(
         "groovemap-healthcheck",
