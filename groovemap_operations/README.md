@@ -68,6 +68,8 @@ when none match.
   Needs no credentials; see [configuration](../docs/configuration.md) for `RABBITMQ_PROMETHEUS_URL`,
   `RABBITMQ_CONTAINER`, and `RABBITMQ_SAMPLE_INTERVAL`. The connection-name lookup needs the
   Docker CLI.
+- Quorum-queue counters that `rabbitmqctl list_queues` prints are refreshed every few seconds, so right after a publish or a peek
+  they can lag by some seconds. A passive queue declare reads the live count. This command reads the Prometheus endpoint, not `list_queues`.
 - A `RABBITMQ_SAMPLE_INTERVAL` that is not a number of seconds from 1 to 3600, or a
   `RABBITMQ_CONTAINER` that is not a valid Docker name (for example one starting with a dash), is reported on
   stderr in one line, with exit status 2, before the broker is contacted.

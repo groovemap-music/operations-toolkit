@@ -207,10 +207,17 @@ def test_peek_leaves_a_quorum_queue_unchanged_and_only_raises_the_acquired_count
         message = debug_message.get_message_from_queue(PEEK_QUEUE, "127.0.0.1", FAKE_USER, FAKE_PASSWORD, int(broker["amqp"]))
         assert message is not None
         assert message["name"] == "fake label"
-    counts = _docker("exec", str(broker["name"]), "rabbitmqctl", "--quiet", "--formatter", "json", "list_queues", "name", "messages", "type").stdout
-    rows = {row["name"]: row for row in json.loads(counts)}
-    assert rows[PEEK_QUEUE]["messages"] == 1
-    assert rows[PEEK_QUEUE]["type"] == "quorum"
+    # Read the count with a passive declare on its own connection, once the peek connections are closed.
+    # `rabbitmqctl list_queues` reads quorum-queue counters that are refreshed every few seconds, so
+    # straight after the peeks it can still say 0.
+    connection = pika.BlockingConnection(_parameters(broker))
+    try:
+        declared = connection.channel().queue_declare(PEEK_QUEUE, passive=True)
+        assert declared.method.message_count == 1
+    finally:
+        connection.close()
+    types = _docker("exec", str(broker["name"]), "rabbitmqctl", "--quiet", "--formatter", "json", "list_queues", "name", "type").stdout
+    assert {row["name"]: row["type"] for row in json.loads(types)}[PEEK_QUEUE] == "quorum"
     # The README says a completed peek raises x-acquired-count and never x-delivery-count.
     connection = pika.BlockingConnection(_parameters(broker))
     try:
